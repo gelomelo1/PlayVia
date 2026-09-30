@@ -1,0 +1,12 @@
+services:
+  dev:
+    image: mcr.microsoft.com/devcontainers/base:ubuntu-24.04
+    init: true
+    command: sleep infinity
+    volumes:
+      - ../../..:/workspaces/playvia:cached
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_USE_POLLING_FILE_WATCHER: "1"
+      PLAYVIA_USE_POLLING: "1"

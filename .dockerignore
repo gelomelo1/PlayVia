@@ -1,0 +1,14 @@
+.git
+.github
+.devcontainer
+.vscode
+docs
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/TestResults
+**/coverage
+**/.env
+**/.env.*
+**/*.log

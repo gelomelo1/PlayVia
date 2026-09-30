@@ -1,0 +1,14 @@
+{
+  "dotnet.defaultSolution": "src/PlayVia/PlayVia.slnx",
+  "typescript.tsdk": "src/PlayVia/PlayVia.React/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "eslint.workingDirectories": ["src/PlayVia/PlayVia.React"],
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": { "source.fixAll.eslint": "explicit" },
+  "files.trimTrailingWhitespace": true,
+  "[csharp]": { "editor.defaultFormatter": "ms-dotnettools.csharp" },
+  "[typescript]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[typescriptreact]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[json]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[css]": { "editor.defaultFormatter": "esbenp.prettier-vscode" }
+}

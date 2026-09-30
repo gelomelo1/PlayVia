@@ -1,0 +1,29 @@
+{
+  "name": "PlayVia Development",
+  "dockerComposeFile": "../src/infrastructure/compose/compose.dev.yml",
+  "service": "dev",
+  "workspaceFolder": "/workspaces/playvia",
+  "shutdownAction": "stopCompose",
+  "features": {
+    "ghcr.io/devcontainers/features/dotnet:2": { "version": "10.0" },
+    "ghcr.io/devcontainers/features/node:2": { "version": "22" },
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-dotnettools.csdevkit",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode"
+      ]
+    }
+  },
+  "forwardPorts": [5173, 8080],
+  "portsAttributes": {
+    "5173": { "label": "PlayVia React", "onAutoForward": "notify" },
+    "8080": { "label": "PlayVia API", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "bash src/infrastructure/scripts/bootstrap.sh",
+  "remoteUser": "vscode"
+}

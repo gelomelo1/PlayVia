@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="PlayVia.Api/PlayVia.Api.csproj" />
+  <Project Path="PlayVia.Application/PlayVia.Application.csproj" />
+  <Project Path="PlayVia.Domain/PlayVia.Domain.csproj" />
+  <Project Path="PlayVia.Infrastructure/PlayVia.Infrastructure.csproj" />
+</Solution>

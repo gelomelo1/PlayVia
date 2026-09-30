@@ -1,0 +1,108 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "PlayVia: build API",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "src/PlayVia/PlayVia.Api/PlayVia.Api.csproj"
+      ],
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
+      "label": "PlayVia: API hot reload",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "watch",
+        "--non-interactive",
+        "--project",
+        "src/PlayVia/PlayVia.Api/PlayVia.Api.csproj",
+        "run",
+        "--no-launch-profile",
+        "--urls",
+        "http://0.0.0.0:8080"
+      ],
+      "options": {
+        "env": {
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "DOTNET_USE_POLLING_FILE_WATCHER": "1"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": [
+        {
+          "background": {
+            "activeOnStart": true,
+            "beginsPattern": "^.*dotnet watch.*Building",
+            "endsPattern": ".*Now listening on:.*"
+          },
+          "base": "$msCompile"
+        }
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "PlayVia: React dev",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "dev"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/src/PlayVia/PlayVia.React"
+      },
+      "isBackground": true,
+      "problemMatcher": [
+        {
+          "pattern": {
+            "regexp": "^(.*):(\\d+): (.*)$",
+            "file": 1,
+            "location": 2,
+            "message": 3
+          },
+          "background": {
+            "activeOnStart": true,
+            "beginsPattern": "^.*VITE v",
+            "endsPattern": ".*Local:.*5173.*"
+          }
+        }
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "PlayVia: dev",
+      "dependsOn": [
+        "PlayVia: API hot reload",
+        "PlayVia: React dev"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "PlayVia: prepare debug",
+      "dependsOn": [
+        "PlayVia: build API",
+        "PlayVia: React dev"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "PlayVia: verify",
+      "type": "shell",
+      "command": "dotnet build src/PlayVia/PlayVia.slnx --configuration Release && npm --prefix src/PlayVia/PlayVia.React run build && npm --prefix src/PlayVia/PlayVia.React run lint && npm --prefix src/PlayVia/PlayVia.React run format:check",
+      "problemMatcher": "$msCompile"
+    }
+  ]
+}

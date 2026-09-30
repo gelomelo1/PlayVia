@@ -1,0 +1,39 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "PlayVia: API debug + React",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "PlayVia: prepare debug",
+      "program": "${workspaceFolder}/src/PlayVia/PlayVia.Api/bin/Debug/net10.0/PlayVia.Api.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/src/PlayVia/PlayVia.Api",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://0.0.0.0:8080"
+      },
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?://\\S+)",
+        "uriFormat": "http://localhost:5173"
+      }
+    },
+    {
+      "name": "PlayVia: attach to API (dotnet watch)",
+      "type": "coreclr",
+      "request": "attach",
+      "processId": "${command:pickProcess}"
+    },
+    {
+      "name": "PlayVia: React browser debug",
+      "type": "pwa-chrome",
+      "request": "launch",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}/src/PlayVia/PlayVia.React",
+      "preLaunchTask": "PlayVia: React dev"
+    }
+  ]
+}

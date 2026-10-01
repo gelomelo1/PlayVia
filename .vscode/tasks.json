@@ -101,7 +101,16 @@
     {
       "label": "PlayVia: verify",
       "type": "shell",
-      "command": "dotnet build src/PlayVia/PlayVia.slnx --configuration Release && npm --prefix src/PlayVia/PlayVia.React run build && npm --prefix src/PlayVia/PlayVia.React run lint && npm --prefix src/PlayVia/PlayVia.React run format:check",
+      "command": "dotnet build src/PlayVia/PlayVia.slnx --configuration Release && npm --prefix src/PlayVia/PlayVia.React run build && npm --prefix src/PlayVia/PlayVia.React run lint && npm --prefix src/PlayVia/PlayVia.React run format:check && bash src/infrastructure/scripts/ef.sh migrations has-pending-model-changes --configuration Release --no-build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "PlayVia: migrate database",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "src/infrastructure/scripts/migrate.sh"
+      ],
       "problemMatcher": "$msCompile"
     }
   ]

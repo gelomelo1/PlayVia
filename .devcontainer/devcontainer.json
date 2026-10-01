@@ -2,6 +2,7 @@
   "name": "PlayVia Development",
   "dockerComposeFile": "../src/infrastructure/compose/compose.dev.yml",
   "service": "dev",
+  "runServices": ["dev", "database"],
   "workspaceFolder": "/workspaces/playvia",
   "shutdownAction": "stopCompose",
   "features": {

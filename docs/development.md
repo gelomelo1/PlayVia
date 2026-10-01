@@ -3,7 +3,8 @@
 Open the repository root and reopen it in the Dev Container. VS Code reads
 `.devcontainer/devcontainer.json`, uses the service under
 `src/infrastructure/compose/compose.dev.yml`, applies its Features, installs C#
-Dev Kit, ESLint and Prettier, then runs `bootstrap.sh` to restore packages.
+Dev Kit, ESLint and Prettier, then runs `bootstrap.sh` to restore packages and EF CLI and apply migrations.
+PostgreSQL starts as a separate Compose service with a persistent volume.
 
 Check tools from the container terminal:
 
@@ -17,13 +18,14 @@ docker compose version
 ```
 
 C# Dev Kit opens `src/PlayVia/PlayVia.slnx`. TypeScript uses the frontend's
-installed compiler. EF CLI is deferred until EF Core is needed.
+installed compiler. EF CLI is restored from `.config/dotnet-tools.json`.
 
 | Address | Purpose |
 | --- | --- |
 | http://localhost:5173 | React development app |
 | http://localhost:5173/api/health | API request through Vite |
-| http://localhost:8080/api/health | Direct API health |
+| http://localhost:8080/api/health | API readiness, including PostgreSQL |
+| http://localhost:8080/api/health/live | API process liveness |
 | http://localhost:8080/openapi/v1.json | Development OpenAPI JSON |
 | http://localhost:8088 | Production Docker stack |
 
@@ -60,16 +62,31 @@ hot reload workflow. Do not start both APIs on port 8080 simultaneously.
 
 ## Production checks
 
+Create `.env.prod` from the example and set `POSTGRES_PASSWORD` first.
+
 From the repository root, including inside the Dev Container using the host
 Docker engine:
 
 ```bash
-docker compose -f src/infrastructure/compose/compose.prod.yml config
-docker compose -f src/infrastructure/compose/compose.prod.yml up -d --build
-docker compose -f src/infrastructure/compose/compose.prod.yml ps
-docker compose -f src/infrastructure/compose/compose.prod.yml logs backend frontend
+docker compose --env-file src/infrastructure/compose/.env.prod -f src/infrastructure/compose/compose.prod.yml config --quiet
+docker compose --env-file src/infrastructure/compose/.env.prod -f src/infrastructure/compose/compose.prod.yml up -d --build
+docker compose --env-file src/infrastructure/compose/.env.prod -f src/infrastructure/compose/compose.prod.yml ps -a
+docker compose --env-file src/infrastructure/compose/.env.prod -f src/infrastructure/compose/compose.prod.yml logs migrations backend frontend
 ```
 
 Open `http://localhost:8088` on the **Docker host**. A Dev Container's own
 `localhost:8088` refers to that development container. The production frontend
 healthcheck verifies its `/api/health` path reaches the backend.
+
+## Database setup and troubleshooting
+
+The Dev Container inherits its database settings from development Compose.
+No host PostgreSQL installation is required. If EF CLI is missing, run
+`dotnet tool restore`. Use **PlayVia: migrate database** after adding migrations.
+See [database.md](database.md) for the schema workflow.
+
+A readiness HTTP 503 with liveness HTTP 200 means the API runs but cannot reach
+the database. Check the database service and migration logs. A failed production
+migration blocks the backend; an exited migration container with exit code 0 is
+normal. Changing PostgreSQL initialization credentials in the env file does not
+change the password of a role already stored in an existing data volume.

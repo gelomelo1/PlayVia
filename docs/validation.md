@@ -1,33 +1,48 @@
-# Starter validation
+# Validation
 
-Validated on 2026-09-30.
+## Database foundation — 2026-10-01
 
 | Check | Result |
 | --- | --- |
 | .NET solution Release build | Passed, zero warnings and errors |
 | API Release publish | Passed |
-| React production build on Node 22 | Passed |
-| ESLint and Prettier checks on Node 22 | Passed |
-| Backend project reference directions | Passed |
+| Pinned local EF CLI restore | Passed |
+| EF model matches migration snapshot | Passed, no pending model changes |
+| Idempotent PostgreSQL migration SQL generation | Passed |
+| Generated SQL on an empty PostgreSQL-compatible database, applied twice | Passed, one migration history row |
+| Published production migration runner | Passed in compatibility test |
+| Repeated migration runner | Passed, one history row remained |
+| Password delimiters through the runtime connection-string builder | Passed |
+| Readiness and liveness with database available | Passed, both HTTP 200 |
+| Database outage | Readiness HTTP 503, liveness HTTP 200 |
 | Development and production Compose configuration | Passed |
-| Shell script syntax and IDE JSON | Passed |
-| API health request directly and through Vite | Passed |
-| Development OpenAPI JSON | Passed |
-| C# edit applied through `dotnet watch` | Passed |
-| React change detected as HMR update and updated module served | Passed |
-| Published API health in Production | Passed |
-| HEAD request used by production healthcheck | Passed |
-| OpenAPI and template sample endpoint absent in Production | Passed |
+| Database health and migration dependency ordering | Passed |
+| Required production password | Empty or missing value rejected |
+| Separate dev/prod volumes and unpublished database ports | Passed |
+| Shell script syntax, editor/tool JSON and layer references | Passed |
 
-Frontend checks used Node 22.23.3; backend checks used the stable .NET 10 SDK.
-Temporary smoke-check changes were restored before packaging.
+Build and EF checks used .NET SDK 10.0.401, EF Core 10.0.12 and Npgsql 10.0.3.
+Database compatibility tests used PGlite 0.5.8, a WASM build of PostgreSQL 18.3,
+through its PostgreSQL socket interface. This was a temporary validation server,
+not a dependency added to PlayVia. Because its socket implementation mishandles
+the missing-history-table error with Npgsql, migration-runner tests pre-created
+an empty history table. Initial history-table creation was separately verified
+by applying EF's generated SQL to a completely empty database.
 
-Docker is unavailable in the creation environment. The Dev Container could not
-be launched, and production Docker images could not be built or run here.
-The official Dev Containers CLI also requires Docker to inspect the workspace.
-F5, extension installation, browser Fast Refresh rendering and interactive
-IntelliSense still need verification in VS Code on your machine. The direct
-process checks verify HTTP routing and file-change handling independently.
+These checks verify model consistency, migration execution, idempotence and
+health behavior. They do not verify native PostgreSQL authentication, Docker
+volume durability or the PostgreSQL 18 Docker image lifecycle. Docker is not
+available here; full Dev Container and production container builds/runs remain
+to be checked on a Docker host. F5 and interactive VS Code extension behavior
+also remain host checks.
 
-Run the root README's Dev Container and production Docker workflows for those
-remaining environment checks.
+## Previous starter — 2026-09-30
+
+The original frontend build, ESLint, Prettier, Vite proxy and hot reload checks
+passed. This change does not modify frontend application logic. The current
+API health endpoint now includes database readiness; process liveness is at
+`/api/health/live`.
+
+Use the root README's development and production startup steps for full
+container validation, and [database.md](database.md) for migrations and data
+operations.

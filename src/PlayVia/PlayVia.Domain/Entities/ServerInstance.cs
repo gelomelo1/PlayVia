@@ -1,0 +1,34 @@
+using System;
+using PlayVia.Domain.Common;
+using PlayVia.Domain.Enums;
+
+namespace PlayVia.Domain.Entities;
+
+public sealed class ServerInstance : Entity, IOwnedEntity, ISoftDeletable
+{
+    public Guid OwnerUserId { get; set; }
+
+    public Guid ServerDefinitionVersionId { get; set; }
+    public Guid DeploymentTargetId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string ConfigurationJson { get; set; } = "{}";
+    public long ConfigurationRevision { get; set; } = 1;
+
+    public ServerDesiredState DesiredState { get; set; }
+        = ServerDesiredState.Stopped;
+
+    public ServerRuntimeState RuntimeState { get; set; }
+        = ServerRuntimeState.Unknown;
+
+    public string? RuntimeId { get; set; }
+    public string RuntimeMetadataJson { get; set; } = "{}";
+
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    public ServerDefinitionVersion ServerDefinitionVersion { get; set; }
+        = null!;
+
+    public DeploymentTarget DeploymentTarget { get; set; } = null!;
+}

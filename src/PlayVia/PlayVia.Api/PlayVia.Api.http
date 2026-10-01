@@ -5,5 +5,10 @@ Accept: application/json
 
 ###
 
+GET {{PlayVia_Api_HostAddress}}/api/health/live
+Accept: application/json
+
+###
+
 GET {{PlayVia_Api_HostAddress}}/openapi/v1.json
 Accept: application/json

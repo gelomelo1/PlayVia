@@ -16,7 +16,8 @@
       "extensions": [
         "ms-dotnettools.csdevkit",
         "dbaeumer.vscode-eslint",
-        "esbenp.prettier-vscode"
+        "esbenp.prettier-vscode",
+        "ms-vscode.vscode-typescript-next"
       ]
     }
   },

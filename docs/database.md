@@ -6,18 +6,23 @@ Application remain independent of persistence packages.
 
 ## What exists
 
-- `Persistence/PlayViaDbContext.cs`: scoped EF context, currently with no entities.
+- `Persistence/PlayViaDbContext.cs`: scoped EF context for ASP.NET Identity and
+  the domain entities.
 - `DependencyInjection.cs`: `AddInfrastructure` registers the context.
 - `Persistence/PlayViaDbContextFactory.cs`: EF CLI design-time factory.
-- `Persistence/Migrations/`: empty baseline migration and matching snapshot.
+- `Persistence/Migrations/`: initial Identity and business schema, audit-user
+  columns, migration designers and model snapshot.
 - `.config/dotnet-tools.json`: pinned local `dotnet-ef` tool.
 - Development and production PostgreSQL services with separate persistent volumes.
 - `/api/health`: readiness including database connectivity.
 - `/api/health/live`: process liveness, independent of PostgreSQL availability.
 
-The baseline records `InitialDatabase` in `__EFMigrationsHistory`. It does not
-create user, game, server definition or server instance tables. The first
-business migration will add the agreed schema.
+`Entity` includes optional `CreatedByUserId` and `UpdatedByUserId` audit fields.
+Resources that implement `IOwnedEntity` also have an `OwnerUserId`; shared
+records are not implicitly owned by their creator. ASP.NET Identity's
+`AspNetUserLogins` table stores external provider/key pairs linked to users,
+providing the schema for future Google, Facebook or other external sign-in
+providers.
 
 ## Development
 
@@ -143,8 +148,8 @@ database and role names (the commands below show the defaults):
 docker compose --env-file src/infrastructure/compose/.env.prod -f src/infrastructure/compose/compose.prod.yml exec database psql -U playvia -d playvia
 ```
 
-In psql, `\dt` lists tables and `\q` exits. The foundation currently has only
-`__EFMigrationsHistory`.
+In psql, `\dt` lists tables and `\q` exits. `__EFMigrationsHistory` records the
+applied migrations, including the Identity and business schema migrations.
 
 Create a custom-format backup from a Bash shell on the Docker host:
 

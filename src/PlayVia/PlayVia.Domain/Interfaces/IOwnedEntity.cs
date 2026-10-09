@@ -1,4 +1,4 @@
-namespace PlayVia.Domain.Common;
+namespace PlayVia.Domain.Interfaces;
 
 public interface IOwnedEntity
 {

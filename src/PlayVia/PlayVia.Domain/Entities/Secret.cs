@@ -1,5 +1,5 @@
 using System;
-using PlayVia.Domain.Common;
+using PlayVia.Domain.Interfaces;
 
 namespace PlayVia.Domain.Entities;
 

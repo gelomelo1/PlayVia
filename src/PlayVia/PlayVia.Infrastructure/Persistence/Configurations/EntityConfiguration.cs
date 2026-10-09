@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using PlayVia.Domain.Common;
 using PlayVia.Domain.Entities;
+using PlayVia.Domain.Interfaces;
 
 namespace PlayVia.Infrastructure.Persistence.Configurations;
 

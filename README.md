@@ -14,9 +14,11 @@ separate service; bootstrap restores EF CLI and applies migrations automatically
 2. Run **Dev Containers: Reopen in Container** from the command palette.
 3. Wait for container setup and package restore to finish.
 4. Run **Tasks: Run Task → PlayVia: dev**.
-5. Open <http://localhost:5173> through VS Code's Ports panel.
+5. When the API and React development server are ready, VS Code opens Swagger UI
+   and the web app in your default browser.
 
-The starter page shows **Healthy** when React can reach the API. Database readiness:
+The starter page shows **Healthy** when React can reach the API. Swagger UI is
+available at <http://localhost:8080>. Database readiness:
 <http://localhost:8080/api/health>. Process liveness:
 <http://localhost:8080/api/health/live>. Development OpenAPI JSON:
 <http://localhost:8080/openapi/v1.json>.
@@ -30,11 +32,12 @@ Always open the repository root, not just `src/PlayVia`.
 - **PlayVia: dev** runs `dotnet watch` and Vite in separate terminals. Saving
   C# updates or restarts the API; React changes use Vite Fast Refresh.
 - **F5 → PlayVia: API debug + React** builds and launches the API under the
-  debugger and starts Vite. Stop the API watch task first: both use port 8080.
+  debugger and starts Vite. Stopping F5 also stops the React server it started.
+  Stop the API watch task first: both use port 8080.
 - **PlayVia: attach to API (dotnet watch)** attaches to an existing session.
   Select the **PlayVia.Api** process. Reattach if watch restarts that process.
-- Stop background processes with **Tasks: Terminate Task**. Stopping F5 ends
-  its API process; the React task continues until terminated.
+- **PlayVia: dev** runs independently of F5. Stop its background processes with
+  **Tasks: Terminate Task** before starting F5 or after finishing development.
 
 The hot reload workflow also runs from a Dev Container terminal:
 

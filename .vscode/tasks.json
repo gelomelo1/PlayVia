@@ -81,6 +81,47 @@
       }
     },
     {
+      "label": "PlayVia: React debug server",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "src/infrastructure/scripts/react-debug-server.sh",
+        "start",
+        "${workspaceFolder}"
+      ],
+      "isBackground": true,
+      "problemMatcher": [
+        {
+          "pattern": {
+            "regexp": "^(.*):(\\d+): (.*)$",
+            "file": 1,
+            "location": 2,
+            "message": 3
+          },
+          "background": {
+            "activeOnStart": true,
+            "beginsPattern": "^.*",
+            "endsPattern": ".*Local:.*5173.*"
+          }
+        }
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "PlayVia: stop debug React server",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "src/infrastructure/scripts/react-debug-server.sh",
+        "stop",
+        "${workspaceFolder}"
+      ],
+      "problemMatcher": []
+    },
+    {
       "label": "PlayVia: dev",
       "dependsOn": [
         "PlayVia: API hot reload",
@@ -93,7 +134,7 @@
       "label": "PlayVia: prepare debug",
       "dependsOn": [
         "PlayVia: build API",
-        "PlayVia: React dev"
+        "PlayVia: React debug server"
       ],
       "dependsOrder": "parallel",
       "problemMatcher": []

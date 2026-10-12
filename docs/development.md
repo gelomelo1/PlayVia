@@ -5,6 +5,9 @@ Open the repository root and reopen it in the Dev Container. VS Code reads
 `src/infrastructure/compose/compose.dev.yml`, applies its Features, installs C#
 Dev Kit, ESLint and Prettier, then runs `bootstrap.sh` to restore packages and EF CLI and apply migrations.
 PostgreSQL starts as a separate Compose service with a persistent volume.
+When the API and React development server become ready, VS Code opens both in
+your default browser: Swagger UI at `http://localhost:8080` and the React app at
+`http://localhost:5173`.
 
 Check tools from the container terminal:
 
@@ -23,6 +26,7 @@ installed compiler. EF CLI is restored from `.config/dotnet-tools.json`.
 | Address | Purpose |
 | --- | --- |
 | http://localhost:5173 | React development app |
+| http://localhost:8080 | Swagger UI (Development only) |
 | http://localhost:5173/api/health | API request through Vite |
 | http://localhost:8080/api/health | API readiness, including PostgreSQL |
 | http://localhost:8080/api/health/live | API process liveness |
@@ -44,8 +48,10 @@ volume, native watchers can be enabled by setting `PLAYVIA_USE_POLLING` and
 `DOTNET_USE_POLLING_FILE_WATCHER` to `0` in development Compose and the API watch
 task. Rebuild the container after environment configuration changes.
 
-F5 starts the API directly under the debugger. The watch task is the explicit
-hot reload workflow. Do not start both APIs on port 8080 simultaneously.
+F5 starts the API directly under the debugger and starts a dedicated React dev
+server. Stopping F5 also stops that React server. The **PlayVia: dev** watch
+task is independent and must be stopped separately. Do not start both API
+servers on port 8080 simultaneously.
 
 ## Troubleshooting
 

@@ -23,8 +23,8 @@
   },
   "forwardPorts": [5173, 8080],
   "portsAttributes": {
-    "5173": { "label": "PlayVia React", "onAutoForward": "notify" },
-    "8080": { "label": "PlayVia API", "onAutoForward": "silent" }
+    "5173": { "label": "PlayVia React", "onAutoForward": "openBrowser" },
+    "8080": { "label": "PlayVia API", "onAutoForward": "openBrowser" }
   },
   "postCreateCommand": "bash src/infrastructure/scripts/bootstrap.sh",
   "remoteUser": "vscode"

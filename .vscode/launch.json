@@ -6,6 +6,7 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "PlayVia: prepare debug",
+      "postDebugTask": "PlayVia: stop debug React server",
       "program": "${workspaceFolder}/src/PlayVia/PlayVia.Api/bin/Debug/net10.0/PlayVia.Api.dll",
       "args": [],
       "cwd": "${workspaceFolder}/src/PlayVia/PlayVia.Api",

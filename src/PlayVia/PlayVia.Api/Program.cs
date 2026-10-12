@@ -1,6 +1,4 @@
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PlayVia.Infrastructure;
 using PlayVia.Infrastructure.Persistence;
 
@@ -8,6 +6,8 @@ var migrateDatabase = args.Contains("--migrate", StringComparer.Ordinal);
 var builder = WebApplication.CreateBuilder(args.Where(arg => arg != "--migrate").ToArray());
 
 builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -30,27 +30,15 @@ app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseSwagger();
+    app.UseSwaggerUI(options =>
+    {
+        options.RoutePrefix = string.Empty;
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "PlayVia.Api v1");
+    });
 }
 
 // HTTPS terminates at the deployment's external reverse proxy.
 app.MapControllers();
-app.MapHealthChecks("/api/health", new HealthCheckOptions
-{
-    ResponseWriter = WriteHealthResponse
-});
-app.MapHealthChecks("/api/health/live", new HealthCheckOptions
-{
-    Predicate = _ => false,
-    ResponseWriter = WriteHealthResponse
-});
 
 app.Run();
-
-static Task WriteHealthResponse(HttpContext context, HealthReport report)
-{
-    return context.Response.WriteAsJsonAsync(new
-    {
-        status = report.Status.ToString(),
-        service = "PlayVia.Api"
-    });
-}

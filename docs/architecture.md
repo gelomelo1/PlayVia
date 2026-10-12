@@ -52,12 +52,13 @@ uses Docker DNS to re-resolve the backend after container replacement.
 feature band. The frontend lockfile fixes npm dependencies. SDK and image tags
 follow stable major lines; digest pinning can be introduced with CI/CD.
 
-## Next checkpoint
+## Authentication
 
-Implement one concrete feature across Domain, Application, Infrastructure, API
-and React. Add meaningful tests around its behavior. PostgreSQL, EF Core, the
-baseline migration and pinned local EF CLI are ready.
-Add entity configurations and a migration for the first business tables.
+The API uses ASP.NET Core Identity with PostgreSQL, secure HTTP-only cookie
+sessions, antiforgery protection for state-changing requests, and confirmed
+email required before sign-in. The Application project owns auth and email
+interfaces; Infrastructure implements Identity, SMTP delivery and the
+Hangfire-backed confirmation-email job. See [authentication.md](authentication.md).
 
 ## Persistence boundary
 

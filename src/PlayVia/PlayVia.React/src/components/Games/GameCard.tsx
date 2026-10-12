@@ -1,13 +1,37 @@
 import type { Game } from '../../assets/mock/mockData'
+import { useAuthStore } from '../../contexts/auth-store'
+import { useRequireLogin } from '../../hooks/use-require-login'
 
 interface GameCardProps {
   game: Game
-  onCreateServer: (gameId: string) => void
 }
 
-export default function GameCard({ game, onCreateServer }: GameCardProps) {
+export default function GameCard({ game }: GameCardProps) {
+  const user = useAuthStore((state) => state.user)
+  const requireLogin = useRequireLogin()
+
+  const handleCreateServer = (gameId: string) => {
+    if (!requireLogin('/games')) {
+      return
+    }
+    console.log(`Create server for game ID: ${gameId}`)
+  }
+
+  const handleSelectGame = (gameId: string) => {
+    console.log(`Selected game ID: ${gameId}`)
+  }
+
   return (
-    <div className="group flex flex-col bg-card border border-border rounded-lg overflow-hidden hover:border-primary/40 transition-all hover:shadow-xl hover:shadow-primary/10 hover:-translate-y-0.5">
+    <article
+      role="link"
+      tabIndex={0}
+      onClick={() => handleSelectGame(game.id)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ')
+          handleSelectGame(game.id)
+      }}
+      className="group flex flex-col bg-card border border-border rounded-lg overflow-hidden hover:border-primary/50 transition-all hover:shadow-xl hover:shadow-primary/10 hover:-translate-y-0.5 cursor-pointer"
+    >
       {/* Cover image */}
       <div className="relative aspect-[3/4] overflow-hidden bg-secondary">
         <img
@@ -95,12 +119,21 @@ export default function GameCard({ game, onCreateServer }: GameCardProps) {
 
         {/* CTA */}
         <button
-          onClick={() => onCreateServer(game.id)}
-          className="mt-auto w-full py-2 rounded-md bg-primary/10 border border-primary/30 text-primary text-sm font-semibold hover:bg-primary hover:text-primary-foreground transition-all group-hover:border-primary/60"
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            handleCreateServer(game.id)
+          }}
+          title={!user ? 'Log in to create a server' : undefined}
+          className={`mt-auto w-full rounded-md border py-2 text-sm font-semibold transition-all ${
+            user
+              ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground group-hover:border-primary/60'
+              : 'border-border bg-secondary/70 text-muted-foreground hover:border-primary/30 hover:text-secondary-foreground'
+          }`}
         >
           Create Server
         </button>
       </div>
-    </div>
+    </article>
   )
 }

@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en">
+<body>
+  <p>Hello {{ display_name }},</p>
+  <p>Confirm your email address to finish creating your PlayVia account.</p>
+  <p><a href="{{ confirmation_url }}">Confirm email address</a></p>
+  <p>If you did not create a PlayVia account, you can ignore this message.</p>
+</body>
+</html>

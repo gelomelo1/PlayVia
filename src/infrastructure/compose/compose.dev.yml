@@ -17,6 +17,7 @@ services:
       Database__Name: playvia
       Database__Username: playvia
       Database__Password: playvia-dev
+      Authentication__EmailConfirmation__FrontendBaseUrl: http://localhost:5173
     depends_on:
       database:
         condition: service_healthy

@@ -16,6 +16,8 @@ Application remain independent of persistence packages.
 - Development and production PostgreSQL services with separate persistent volumes.
 - `/api/health`: readiness including database connectivity.
 - `/api/health/live`: process liveness, independent of PostgreSQL availability.
+- Hangfire uses the same PostgreSQL database and creates its own job-storage
+  schema when the API starts; EF migrations do not manage that schema.
 
 `Entity` includes optional `CreatedByUserId` and `UpdatedByUserId` audit fields.
 Resources that implement `IOwnedEntity` also have an `OwnerUserId`; shared

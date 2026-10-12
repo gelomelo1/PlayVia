@@ -31,7 +31,7 @@ export function MyServersPage() {
         </div>
         <button
           onClick={handleCreateServer}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors self-start sm:self-auto shadow-lg shadow-primary/20"
+          className="flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-colors hover:bg-primary/90 self-start sm:self-auto"
         >
           <svg
             className="w-4 h-4"
@@ -136,7 +136,7 @@ export function MyServersPage() {
           </p>
           <button
             onClick={handleCreateServer}
-            className="px-5 py-2.5 rounded-md bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors"
+            className="rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Create a Server
           </button>

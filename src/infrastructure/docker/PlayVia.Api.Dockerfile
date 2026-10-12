@@ -17,6 +17,8 @@ RUN dotnet publish src/PlayVia/PlayVia.Api/PlayVia.Api.csproj --configuration Re
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080
+RUN mkdir -p /var/lib/playvia/data-protection \
+    && chown -R $APP_UID:$APP_UID /var/lib/playvia/data-protection
 COPY --from=build /app/publish ./
 USER $APP_UID
 EXPOSE 8080

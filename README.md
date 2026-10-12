@@ -139,4 +139,6 @@ bash src/infrastructure/scripts/migrate.sh
 
 See [database.md](docs/database.md) for credentials, schema changes and database
 operations, and [development.md](docs/development.md) for troubleshooting.
-Redis, authentication, billing and game server orchestration are still deferred.
+Billing and game server orchestration are still deferred. Authentication with
+email confirmation is now available; see [authentication.md](docs/authentication.md)
+for its endpoints and SMTP configuration.

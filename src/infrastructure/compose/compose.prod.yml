@@ -21,6 +21,17 @@ services:
       <<: *database-environment
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
+      DataProtection__KeyPath: /var/lib/playvia/data-protection
+      Email__Smtp__Host: "${SMTP_HOST:-}"
+      Email__Smtp__Port: "${SMTP_PORT:-587}"
+      Email__Smtp__Username: "${SMTP_USERNAME:-}"
+      Email__Smtp__Password: "${SMTP_PASSWORD:-}"
+      Email__Smtp__FromAddress: "${SMTP_FROM_ADDRESS:-}"
+      Email__Smtp__FromName: "${SMTP_FROM_NAME:-PlayVia}"
+      Email__Smtp__UseSsl: "${SMTP_USE_SSL:-false}"
+      Authentication__EmailConfirmation__FrontendBaseUrl: "${PLAYVIA_FRONTEND_BASE_URL:-}"
+    volumes:
+      - data-protection-keys:/var/lib/playvia/data-protection
     expose:
       - "8080"
     depends_on:
@@ -77,3 +88,4 @@ services:
 
 volumes:
   postgres-data:
+  data-protection-keys:

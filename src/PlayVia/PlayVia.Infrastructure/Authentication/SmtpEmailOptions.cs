@@ -17,4 +17,6 @@ public sealed class SmtpEmailOptions
     public string FromName { get; set; } = "PlayVia";
 
     public bool UseSsl { get; set; }
+
+    public bool CheckCertificateRevocation { get; set; } = true;
 }

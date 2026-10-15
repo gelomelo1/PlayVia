@@ -1,4 +1,5 @@
-import type { Server, Game } from '../../assets/mock/mockData'
+import type { Game } from '../../api/generated/models'
+import type { Server } from '../../assets/mock/mockData'
 import ProviderBadge from '../Common/ProviderBadge'
 import StatusBadge from '../Common/StatusBadge'
 
@@ -26,12 +27,20 @@ export function ServerCard({
     >
       {/* Game art strip */}
       <div className="relative w-full sm:w-28 h-24 sm:h-auto flex-shrink-0 overflow-hidden bg-secondary">
-        <img
-          src={game.coverImage}
-          alt={game.name}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-          loading="lazy"
-        />
+        {game.coverImage ? (
+          <img
+            src={game.coverImage}
+            alt={game.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            loading="lazy"
+          />
+        ) : (
+          <div
+            className="w-full h-full"
+            role="img"
+            aria-label="Cover art unavailable"
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-r from-transparent to-card/60 hidden sm:block" />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent to-card/70 sm:hidden" />
       </div>
@@ -44,7 +53,7 @@ export function ServerCard({
             {server.name}
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {game.name} · v{server.version}
+            {game.name || 'Game metadata unavailable'} · v{server.version}
           </p>
 
           <div className="flex flex-wrap items-center gap-2 mt-2">

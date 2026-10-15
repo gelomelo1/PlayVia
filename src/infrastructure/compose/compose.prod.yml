@@ -30,6 +30,9 @@ services:
       Email__Smtp__FromName: "${SMTP_FROM_NAME:-PlayVia}"
       Email__Smtp__UseSsl: "${SMTP_USE_SSL:-false}"
       Authentication__EmailConfirmation__FrontendBaseUrl: "${PLAYVIA_FRONTEND_BASE_URL:-}"
+      ForwardedHeaders__KnownProxies__0: "${PLAYVIA_TRUSTED_PROXY_IP:-}"
+      IGDB__ClientId: "${IGDB_CLIENT_ID:-}"
+      IGDB__ClientSecret: "${IGDB_CLIENT_SECRET:-}"
     volumes:
       - data-protection-keys:/var/lib/playvia/data-protection
     expose:

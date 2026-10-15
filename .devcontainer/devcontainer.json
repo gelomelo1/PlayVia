@@ -2,7 +2,7 @@
   "name": "PlayVia Development",
   "dockerComposeFile": "../src/infrastructure/compose/compose.dev.yml",
   "service": "dev",
-  "runServices": ["dev", "database"],
+  "runServices": ["dev", "database", "mailpit"],
   "workspaceFolder": "/workspaces/playvia",
   "shutdownAction": "stopCompose",
   "features": {
@@ -26,6 +26,6 @@
     "5173": { "label": "PlayVia React", "onAutoForward": "openBrowser" },
     "8080": { "label": "PlayVia API", "onAutoForward": "openBrowser" }
   },
-  "postCreateCommand": "bash src/infrastructure/scripts/bootstrap.sh",
+  "postCreateCommand": "sudo update-ca-certificates && bash src/infrastructure/scripts/bootstrap.sh",
   "remoteUser": "vscode"
 }

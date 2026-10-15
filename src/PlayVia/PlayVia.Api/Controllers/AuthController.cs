@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PlayVia.Application.Dtos.Authentication;
 using PlayVia.Application.Interfaces;
 
@@ -12,6 +13,7 @@ namespace PlayVia.Api.Controllers;
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 public sealed class AuthController(
     IAuthService authService,
+    IRegistrationService registrationService,
     IAntiforgery antiforgery) : ControllerBase
 {
     /// <summary>Issues the antiforgery token required by state-changing auth requests.</summary>
@@ -29,32 +31,113 @@ public sealed class AuthController(
         return Ok(new CsrfTokenResponse(tokens.RequestToken));
     }
 
-    /// <summary>Creates an account and queues an email confirmation message.</summary>
-    [HttpPost("register")]
-    [ValidateAntiForgeryToken]
-    [ProducesResponseType(typeof(AuthMessageResponse), StatusCodes.Status202Accepted)]
-    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Register(
-        RegisterRequest request,
+    /// <summary>Begins registration and sends a neutral verification response.</summary>
+    [HttpPost("registration/start")]
+    [EnableRateLimiting("registration-start")]
+    [ProducesResponseType(typeof(RegistrationMessageResponse), StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> StartRegistration(
+        StartRegistrationRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await authService.RegisterAsync(request, cancellationToken);
+        await registrationService.StartAsync(request.Email, resend: false, cancellationToken);
+        return Accepted(new RegistrationMessageResponse(
+            "If this email address is eligible for registration, we will send a link to continue."));
+    }
+
+    /// <summary>Read-only validation of a pending registration token.</summary>
+    [HttpPost("registration/verify")]
+    [EnableRateLimiting("registration-verify")]
+    [ProducesResponseType(typeof(RegistrationVerificationResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> VerifyRegistration(
+        VerifyRegistrationRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await registrationService.VerifyAsync(request, cancellationToken));
+    }
+
+    /// <summary>Completes registration with a verified email and unique display name.</summary>
+    [HttpPost("registration/complete")]
+    [EnableRateLimiting("registration-complete")]
+    [ProducesResponseType(typeof(RegistrationMessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(RegistrationMessageResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> CompleteRegistration(
+        CompleteRegistrationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await registrationService.CompleteAsync(request, cancellationToken);
         if (!result.Succeeded)
         {
-            return BadRequest(new ValidationProblemDetails(
-                new Dictionary<string, string[]>
-                {
-                    ["password"] = result.Errors.ToArray()
-                }));
+            return BadRequest(new RegistrationMessageResponse(result.Error ?? "Registration could not be completed."));
         }
 
+        return Ok(new RegistrationMessageResponse(
+            "Your account is ready. You can now sign in."));
+    }
+
+    /// <summary>Requests a replacement email without disclosing account existence.</summary>
+    [HttpPost("registration/resend")]
+    [EnableRateLimiting("registration-resend")]
+    [ProducesResponseType(typeof(RegistrationMessageResponse), StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> ResendRegistration(
+        StartRegistrationRequest request,
+        CancellationToken cancellationToken)
+    {
+        await registrationService.StartAsync(request.Email, resend: true, cancellationToken);
+        return Accepted(new RegistrationMessageResponse(
+            "If this email address is eligible for registration, we will send a link to continue."));
+    }
+
+    /// <summary>Requests a password reset link without disclosing account existence.</summary>
+    [HttpPost("password/forgot")]
+    [EnableRateLimiting("password-reset-request")]
+    [ProducesResponseType(typeof(AuthMessageResponse), StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> RequestPasswordReset(
+        RequestPasswordResetRequest request,
+        CancellationToken cancellationToken)
+    {
+        await authService.RequestPasswordResetAsync(request.Email, cancellationToken);
         return Accepted(new AuthMessageResponse(
-            "If this email address can be registered, a confirmation message will be sent."));
+            "If an account exists for this email address, we will send a password reset link."));
+    }
+
+    /// <summary>Sets a new password using a link sent to the account email address.</summary>
+    [HttpPost("password/reset")]
+    [EnableRateLimiting("password-reset-complete")]
+    [ProducesResponseType(typeof(AuthMessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ResetPassword(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        var succeeded = await authService.ResetPasswordAsync(request, cancellationToken);
+        if (!succeeded)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Password reset failed",
+                Detail = "The reset link is invalid or expired, or the new password does not meet the password requirements."
+            });
+        }
+
+        return Ok(new AuthMessageResponse(
+            "Your password has been reset. You can now sign in."));
+    }
+
+    /// <summary>Checks whether a public display name is available.</summary>
+    [HttpGet("display-name/availability")]
+    [EnableRateLimiting("display-name-availability")]
+    [ProducesResponseType(typeof(DisplayNameAvailabilityResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CheckDisplayNameAvailability(
+        [FromQuery] string displayName,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await registrationService.CheckDisplayNameAsync(displayName, cancellationToken));
     }
 
     /// <summary>Signs in a user whose email address has been confirmed.</summary>
     [HttpPost("login")]
-    [ValidateAntiForgeryToken]
+    [EnableRateLimiting("login")]
     [ProducesResponseType(typeof(AuthenticatedUser), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Login(
@@ -69,38 +152,6 @@ public sealed class AuthController(
         }
 
         return Ok(user);
-    }
-
-    /// <summary>Confirms the email address using the single-use Identity token.</summary>
-    [HttpPost("confirm-email")]
-    [ValidateAntiForgeryToken]
-    [ProducesResponseType(typeof(AuthMessageResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(AuthMessageResponse), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> ConfirmEmail(
-        ConfirmEmailRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (!await authService.ConfirmEmailAsync(request, cancellationToken))
-        {
-            return BadRequest(new AuthMessageResponse(
-                "The confirmation link is invalid, expired, or has already been used."));
-        }
-
-        return Ok(new AuthMessageResponse(
-            "Email confirmed. You can now sign in to PlayVia."));
-    }
-
-    /// <summary>Queues another confirmation message without disclosing account existence.</summary>
-    [HttpPost("resend-confirmation")]
-    [ValidateAntiForgeryToken]
-    [ProducesResponseType(typeof(AuthMessageResponse), StatusCodes.Status202Accepted)]
-    public async Task<IActionResult> ResendConfirmation(
-        ResendConfirmationRequest request,
-        CancellationToken cancellationToken)
-    {
-        await authService.ResendConfirmationEmailAsync(request.Email, cancellationToken);
-        return Accepted(new AuthMessageResponse(
-            "If an unconfirmed account exists for this email address, a confirmation message will be sent."));
     }
 
     /// <summary>Returns the current signed-in user's profile.</summary>
@@ -134,6 +185,8 @@ public sealed class AuthController(
     }
 }
 
+/// <summary>Message returned by authentication endpoints.</summary>
 public sealed record AuthMessageResponse(string Message);
 
+/// <summary>Antiforgery request token.</summary>
 public sealed record CsrfTokenResponse(string Token);

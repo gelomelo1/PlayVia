@@ -4,6 +4,19 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using PlayVia.Infrastructure;
 using PlayVia.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
+using System.Threading.RateLimiting;
+using PlayVia.Infrastructure.Authentication;
+using Hangfire;
+using PlayVia.Api.Middleware;
+using PlayVia.Application.Dtos.Games;
+using PlayVia.Application.Interfaces;
+using PlayVia.Application.Services;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
 
 var migrateDatabase = args.Contains("--migrate", StringComparer.Ordinal);
 var builder = WebApplication.CreateBuilder(args.Where(arg => arg != "--migrate").ToArray());
@@ -11,11 +24,81 @@ var cookieSecurePolicy = builder.Environment.IsDevelopment()
     ? CookieSecurePolicy.SameAsRequest
     : CookieSecurePolicy.Always;
 
-builder.Services.AddControllers();
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+});
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-builder.Services.AddOpenApi();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.CustomSchemaIds(type =>
+        type == typeof(GameDto) ? "Game" : type.Name);
+});
+builder.Services.AddOpenApi(options =>
+{
+    options.CreateSchemaReferenceId = typeInfo =>
+        typeInfo.Type == typeof(GameDto)
+            ? "Game"
+            : OpenApiOptions.CreateDefaultSchemaReferenceId(typeInfo);
+    options.AddSchemaTransformer((schema, context, _) =>
+    {
+        if (context.JsonTypeInfo.Type == typeof(GameDto))
+        {
+            foreach (var propertyName in new[]
+                     {
+                         "officialDefinitionCount",
+                         "communityDefinitionCount"
+                     })
+            {
+                if (schema.Properties?.TryGetValue(propertyName, out var property) == true &&
+                    property is OpenApiSchema mutableProperty)
+                {
+                    mutableProperty.Type = JsonSchemaType.Integer;
+                    mutableProperty.Format = "int32";
+                    mutableProperty.Pattern = null;
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ExternalGameProviderExceptionHandler>();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var value in builder.Configuration
+                 .GetSection("ForwardedHeaders:KnownProxies")
+                 .Get<string[]>() ?? [])
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            continue;
+        }
+
+        if (!IPAddress.TryParse(value, out var proxyAddress))
+        {
+            throw new InvalidOperationException(
+                "ForwardedHeaders:KnownProxies contains an invalid IP address.");
+        }
+
+        options.KnownProxies.Add(proxyAddress);
+    }
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    AddIpPolicy(options, "registration-start", 5, TimeSpan.FromMinutes(1));
+    AddIpPolicy(options, "registration-resend", 3, TimeSpan.FromMinutes(15));
+    AddIpPolicy(options, "registration-verify", 20, TimeSpan.FromMinutes(1));
+    AddIpPolicy(options, "registration-complete", 10, TimeSpan.FromMinutes(1));
+    AddIpPolicy(options, "display-name-availability", 30, TimeSpan.FromMinutes(1));
+    AddIpPolicy(options, "login", 10, TimeSpan.FromMinutes(1));
+    AddIpPolicy(options, "password-reset-request", 5, TimeSpan.FromMinutes(1));
+    AddIpPolicy(options, "password-reset-complete", 10, TimeSpan.FromMinutes(1));
+});
 var dataProtectionKeyPath = builder.Configuration["DataProtection:KeyPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeyPath))
 {
@@ -55,6 +138,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 builder.Services.AddAuthorization();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddScoped<IGameService, GameService>();
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<PlayViaDbContext>("postgresql", tags: ["ready"]);
 
@@ -69,6 +153,11 @@ if (migrateDatabase)
     return;
 }
 
+HangfireRecurringJobs.Register(
+    app.Services.GetRequiredService<IRecurringJobManager>(),
+    app.Configuration);
+app.UseForwardedHeaders();
+app.UseRateLimiter();
 app.UseExceptionHandler();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -88,3 +177,21 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 
 app.Run();
+
+static void AddIpPolicy(
+    RateLimiterOptions options,
+    string policyName,
+    int permitLimit,
+    TimeSpan window)
+{
+    options.AddPolicy(policyName, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitLimit,
+                Window = window,
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+}

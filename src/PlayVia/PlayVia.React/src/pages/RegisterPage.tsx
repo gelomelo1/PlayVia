@@ -5,7 +5,7 @@ export function RegisterPage() {
   return (
     <AuthPageFrame
       title="Join PlayVia"
-      description="Create an account to launch and manage your game servers."
+      description="Start with your email address. You will choose a public display name and password after verification."
     >
       <RegistrationForm />
     </AuthPageFrame>

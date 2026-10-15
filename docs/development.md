@@ -9,6 +9,25 @@ When the API and React development server become ready, VS Code opens both in
 your default browser: Swagger UI at `http://localhost:8080` and the React app at
 `http://localhost:5173`.
 
+## Local email testing
+
+Development Compose runs Mailpit as a local SMTP capture server. Generate its
+development CA and server certificate before creating or rebuilding the
+Dev Container:
+
+```bash
+bash src/infrastructure/scripts/generate-mailpit-certs.sh
+```
+
+The generated CA and private keys are ignored by Git. Reopen or rebuild the
+Dev Container so Compose mounts the certificates and `update-ca-certificates`
+trusts the CA inside the API container. Revocation checking is disabled for
+this local SMTP connection because the generated certificates do not publish a
+CRL; certificate chain, hostname, and validity checks remain enabled. The API
+connects to Mailpit over STARTTLS at `mailpit:1025`; open <http://localhost:8025>
+to view captured messages. Do not reuse these development certificates outside
+the local development environment.
+
 Check tools from the container terminal:
 
 ```bash
@@ -23,19 +42,36 @@ docker compose version
 C# Dev Kit opens `src/PlayVia/PlayVia.slnx`. TypeScript uses the frontend's
 installed compiler. EF CLI is restored from `.config/dotnet-tools.json`.
 
-| Address | Purpose |
-| --- | --- |
-| http://localhost:5173 | React development app |
-| http://localhost:8080 | Swagger UI (Development only) |
-| http://localhost:5173/api/health | API request through Vite |
-| http://localhost:8080/api/health | API readiness, including PostgreSQL |
-| http://localhost:8080/api/health/live | API process liveness |
-| http://localhost:8080/openapi/v1.json | Development OpenAPI JSON |
-| http://localhost:8088 | Production Docker stack |
+| Address                               | Purpose                             |
+| ------------------------------------- | ----------------------------------- |
+| http://localhost:5173                 | React development app               |
+| http://localhost:8080                 | Swagger UI (Development only)       |
+| http://localhost:5173/api/health      | API request through Vite            |
+| http://localhost:8080/api/health      | API readiness, including PostgreSQL |
+| http://localhost:8080/api/health/live | API process liveness                |
+| http://localhost:8080/openapi/v1.json | Development OpenAPI JSON            |
+| http://localhost:8088                 | Production Docker stack             |
 
 Use the Ports panel's address if VS Code forwards a different host port.
 The production backend exposes no host port. OpenAPI is mapped only in
 Development.
+
+## Game catalog metadata
+
+The public `GET /api/games` and `GET /api/games/{id}` endpoints use active
+database game records and enrich them through IGDB. Configure `IGDB__ClientId`
+and `IGDB__ClientSecret` in the API environment (Compose accepts
+`IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`). These credentials are server-only;
+do not add them to React configuration or commit populated environment files.
+If games are active but IGDB credentials are missing or the provider is
+unavailable, the API returns a gateway error rather than fabricated metadata.
+
+Regenerate the frontend API client while the development API is running:
+
+```bash
+cd src/PlayVia/PlayVia.React
+npm run generate:api
+```
 
 ## Watching and debugging
 

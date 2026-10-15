@@ -4,20 +4,16 @@ namespace PlayVia.Application.Interfaces;
 
 public interface IAuthService
 {
-    Task<RegistrationResult> RegisterAsync(
-        RegisterRequest request,
-        CancellationToken cancellationToken);
-
     Task<AuthenticatedUser?> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken);
 
-    Task<bool> ConfirmEmailAsync(
-        ConfirmEmailRequest request,
+    Task RequestPasswordResetAsync(
+        string email,
         CancellationToken cancellationToken);
 
-    Task ResendConfirmationEmailAsync(
-        string email,
+    Task<bool> ResetPasswordAsync(
+        ResetPasswordRequest request,
         CancellationToken cancellationToken);
 
     Task SignOutAsync();

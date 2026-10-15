@@ -1,10 +1,17 @@
 # API
 
 `axios-client.ts` exports the shared Axios client, request/response interceptors,
-and the Orval mutator. `auth-client.ts` handles first-party authentication with
-HTTP-only session cookies and obtains an antiforgery token before each
-state-changing auth request. `query-client.ts` defines the shared TanStack Query
-defaults. `generated/` contains Orval output and should not be edited by hand.
+and the Orval mutator. It caches an antiforgery request token and adds the
+`X-CSRF-TOKEN` header to POST, PUT, PATCH, and DELETE requests, including requests
+made by generated Orval mutations. `auth-client.ts` handles the first-party
+registration and authentication API with HTTP-only session cookies; its CSRF
+cache is invalidated after successful login/logout. `query-client.ts` defines
+shared TanStack Query defaults. `generated/` contains Orval output and should not
+be edited by hand.
+
+The generated `Game` model and `useGetApiGames` query hook power the public
+game catalog. Game metadata is returned without provider-specific details, and
+the API includes official and community server-definition counts.
 
 Run `npm run generate:api` from the React project while the API is running to
 generate API functions and TanStack Query hooks from

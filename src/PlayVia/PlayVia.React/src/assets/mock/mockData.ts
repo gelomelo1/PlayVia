@@ -1,18 +1,8 @@
+import type { Game } from '../../api/generated/models'
+
 export type ServerStatus =
   'running' | 'stopped' | 'starting' | 'stopping' | 'deploying' | 'error'
 export type Provider = 'aws' | 'azure' | 'local'
-
-export interface Game {
-  id: string
-  name: string
-  description: string
-  tags: string[]
-  coverImage: string
-  bannerImage: string
-  versions: string[]
-  genre: string
-  maxPlayers: number
-}
 
 export type ConfigFieldType =
   'text' | 'number' | 'checkbox' | 'select' | 'radio' | 'slider' | 'textarea'
@@ -74,7 +64,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1759663176932-04c90aeec2b3?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.21.1', '1.20.6', '1.20.4', '1.19.4', '1.18.2'],
     genre: 'Sandbox',
-    maxPlayers: 100,
+    officialDefinitionCount: 4,
+    communityDefinitionCount: 28,
   },
   {
     id: 'valheim',
@@ -88,7 +79,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1460194436988-671f763436b7?w=1400&h=360&fit=crop&auto=format',
     versions: ['0.218.15', '0.217.46', '0.216.9'],
     genre: 'Survival',
-    maxPlayers: 10,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 9,
   },
   {
     id: 'ark',
@@ -102,7 +94,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1700517937749-c26569febf87?w=1400&h=360&fit=crop&auto=format',
     versions: ['358.23', '356.19', '354.14'],
     genre: 'Survival',
-    maxPlayers: 70,
+    officialDefinitionCount: 3,
+    communityDefinitionCount: 16,
   },
   {
     id: 'rust',
@@ -116,7 +109,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1776021810475-66aedccdcea9?w=1400&h=360&fit=crop&auto=format',
     versions: ['2023.10', '2023.9', '2023.8'],
     genre: 'PvP Survival',
-    maxPlayers: 200,
+    officialDefinitionCount: 3,
+    communityDefinitionCount: 21,
   },
   {
     id: 'project-zomboid',
@@ -130,7 +124,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1493515322954-4fa727e97985?w=1400&h=360&fit=crop&auto=format',
     versions: ['41.78.16', '41.77.21', '41.73.8'],
     genre: 'Zombie Survival',
-    maxPlayers: 32,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 12,
   },
   {
     id: 'satisfactory',
@@ -144,7 +139,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1647427060118-4911c9821b82?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.0.0.4', '0.8.3.3', '0.8.2.0'],
     genre: 'Factory Building',
-    maxPlayers: 4,
+    officialDefinitionCount: 1,
+    communityDefinitionCount: 7,
   },
   {
     id: 'v-rising',
@@ -158,7 +154,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1514539079130-25950c84af65?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.0.5', '1.0.4', '0.9.1'],
     genre: 'Survival RPG',
-    maxPlayers: 40,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 11,
   },
   {
     id: '7-days',
@@ -172,7 +169,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1630695230041-8909e3204778?w=1400&h=360&fit=crop&auto=format',
     versions: ['A21.2', 'A21.1', 'A20.7'],
     genre: 'Zombie Survival',
-    maxPlayers: 8,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 10,
   },
   {
     id: 'dayz',
@@ -186,7 +184,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1569402928543-87a35efc0606?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.24', '1.23', '1.22'],
     genre: 'Survival',
-    maxPlayers: 60,
+    officialDefinitionCount: 3,
+    communityDefinitionCount: 14,
   },
   {
     id: 'space-engineers',
@@ -200,7 +199,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1688407832489-cc9db90773f5?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.204.023', '1.203.040', '1.202.066'],
     genre: 'Sandbox',
-    maxPlayers: 16,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 8,
   },
   {
     id: 'cs2',
@@ -214,7 +214,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1544411047-c491e34a24e0?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.39.7.0', '1.38.9.0', '1.37.6.0'],
     genre: 'FPS',
-    maxPlayers: 64,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 13,
   },
   {
     id: 'terraria',
@@ -228,7 +229,8 @@ export const GAMES: Game[] = [
       'https://images.unsplash.com/photo-1651421569877-9f714e7822ba?w=1400&h=360&fit=crop&auto=format',
     versions: ['1.4.4.9', '1.4.4.4', '1.4.3.6'],
     genre: 'Action Sandbox',
-    maxPlayers: 255,
+    officialDefinitionCount: 2,
+    communityDefinitionCount: 15,
   },
 ]
 

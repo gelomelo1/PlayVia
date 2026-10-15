@@ -6,6 +6,7 @@ using Hangfire.PostgreSql;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Entities;
 using PlayVia.Infrastructure.Authentication;
+using PlayVia.Infrastructure.Games;
 using PlayVia.Infrastructure.Persistence;
 using PlayVia.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
@@ -29,10 +30,25 @@ public static class DependencyInjection
             configuration.GetSection(SmtpEmailOptions.SectionName));
         services.Configure<EmailConfirmationOptions>(
             configuration.GetSection(EmailConfirmationOptions.SectionName));
+        services.Configure<IGDBOptions>(
+            configuration.GetSection(IGDBOptions.SectionName));
+        services.AddHttpClient(IGDBGameProvider.ApiClientName, client =>
+        {
+            client.BaseAddress = new Uri("https://api.igdb.com/v4/");
+            client.Timeout = TimeSpan.FromSeconds(20);
+        });
+        services.AddHttpClient(IGDBGameProvider.OAuthClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddTransient<IEmailSender, SmtpEmailSender>();
-        services.AddTransient<IEmailConfirmationJob, EmailConfirmationJob>();
-        services.AddSingleton<IConfirmationEmailQueue, HangfireConfirmationEmailQueue>();
         services.AddScoped<IAuthService, IdentityAuthService>();
+        services.AddScoped<IGameCatalogRepository, GameCatalogRepository>();
+        services.AddSingleton<IExternalGameProvider, IGDBGameProvider>();
+        services.AddScoped<IRegistrationService, EmailFirstRegistrationService>();
+        services.AddScoped<IPendingRegistrationCleanupJob, PendingRegistrationCleanupJob>();
+        services.AddTransient<IRegistrationEmailJob, RegistrationEmailJob>();
+        services.AddTransient<IPasswordResetEmailJob, PasswordResetEmailJob>();
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {

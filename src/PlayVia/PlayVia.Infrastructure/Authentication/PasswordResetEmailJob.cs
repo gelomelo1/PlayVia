@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Encodings.Web;
 using Hangfire;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
@@ -11,54 +12,51 @@ using Scriban;
 
 namespace PlayVia.Infrastructure.Authentication;
 
-public sealed class EmailConfirmationJob(
+public sealed class PasswordResetEmailJob(
     UserManager<ApplicationUser> userManager,
+    IDataProtectionProvider dataProtectionProvider,
     IEmailSender emailSender,
-    IOptions<EmailConfirmationOptions> options) : IEmailConfirmationJob
+    IOptions<EmailConfirmationOptions> options) : IPasswordResetEmailJob
 {
-    private const string Subject = "Confirm your PlayVia email";
     private const string TemplateResourceName =
-        "PlayVia.Infrastructure.Authentication.Templates.ConfirmEmail.sbn";
+        "PlayVia.Infrastructure.Authentication.Templates.PasswordReset.sbn";
+    private readonly IDataProtector tokenProtector =
+        dataProtectionProvider.CreateProtector("PlayVia.PasswordResetEmailToken.v1");
 
     [Queue("emails")]
     [AutomaticRetry(Attempts = 8)]
-    public async Task SendAsync(Guid userId)
+    public async Task SendAsync(
+        Guid userId,
+        string protectedToken,
+        CancellationToken cancellationToken)
     {
         var user = await userManager.FindByIdAsync(userId.ToString());
-        if (user is null || user.EmailConfirmed || string.IsNullOrWhiteSpace(user.Email))
+        if (user is null || !user.EmailConfirmed || string.IsNullOrWhiteSpace(user.Email))
         {
             return;
         }
 
-        if (!Uri.TryCreate(
-                options.Value.FrontendBaseUrl,
-                UriKind.Absolute,
-                out var frontendBaseUri)
-            || frontendBaseUri.Scheme is not ("http" or "https"))
+        if (!Uri.TryCreate(options.Value.FrontendBaseUrl, UriKind.Absolute, out var frontendUri)
+            || frontendUri.Scheme is not ("http" or "https"))
         {
             throw new InvalidOperationException(
                 "Authentication:EmailConfirmation:FrontendBaseUrl must be an absolute HTTP(S) URL.");
         }
 
-        var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
+        var token = tokenProtector.Unprotect(protectedToken);
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        var confirmationUrl =
-            $"{frontendBaseUri.ToString().TrimEnd('/')}/confirm-email"
+        var link =
+            $"{frontendUri.ToString().TrimEnd('/')}/reset-password"
             + $"#userId={user.Id:D}&token={encodedToken}";
-        var htmlBody = await RenderTemplateAsync(
-            HtmlEncoder.Default.Encode(user.DisplayName),
-            HtmlEncoder.Default.Encode(confirmationUrl));
-
+        var html = await RenderTemplateAsync(HtmlEncoder.Default.Encode(link));
         await emailSender.SendHtmlAsync(
             user.Email,
-            Subject,
-            htmlBody,
-            CancellationToken.None);
+            "Reset your PlayVia password",
+            html,
+            cancellationToken);
     }
 
-    private static async Task<string> RenderTemplateAsync(
-        string displayName,
-        string confirmationUrl)
+    private static async Task<string> RenderTemplateAsync(string resetUrl)
     {
         await using var stream = Assembly.GetExecutingAssembly()
             .GetManifestResourceStream(TemplateResourceName)
@@ -68,14 +66,9 @@ public sealed class EmailConfirmationJob(
         var template = Template.Parse(await reader.ReadToEndAsync());
         if (template.HasErrors)
         {
-            throw new InvalidOperationException(
-                $"Email confirmation template is invalid: {string.Join("; ", template.Messages)}");
+            throw new InvalidOperationException("The password reset email template is invalid.");
         }
 
-        return template.Render(new
-        {
-            display_name = displayName,
-            confirmation_url = confirmationUrl
-        });
+        return template.Render(new { reset_url = resetUrl });
     }
 }

@@ -3,4 +3,5 @@
   <Project Path="PlayVia.Application/PlayVia.Application.csproj" />
   <Project Path="PlayVia.Domain/PlayVia.Domain.csproj" />
   <Project Path="PlayVia.Infrastructure/PlayVia.Infrastructure.csproj" />
+  <Project Path="PlayVia.Tests/PlayVia.Tests.csproj" />
 </Solution>

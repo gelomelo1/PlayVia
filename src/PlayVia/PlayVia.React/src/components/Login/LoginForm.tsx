@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { getAuthErrorMessages, login } from '../../api/auth-client'
 import { useAuthStore } from '../../contexts/auth-store'
@@ -28,8 +28,10 @@ export function LoginForm() {
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<LoginRequest>()
+  const email = useWatch({ control, name: 'email' })
 
   const onSubmit = async (values: LoginRequest) => {
     setServerErrors([])
@@ -49,6 +51,28 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      {typeof location.state === 'object' &&
+        location.state !== null &&
+        'registrationSuccess' in location.state &&
+        location.state.registrationSuccess === true && (
+          <p
+            role="status"
+            className="rounded-md border border-status-running/30 bg-status-running/10 px-4 py-3 text-sm text-secondary-foreground"
+          >
+            Your account is ready. Sign in to continue.
+          </p>
+        )}
+      {typeof location.state === 'object' &&
+        location.state !== null &&
+        'passwordResetSuccess' in location.state &&
+        location.state.passwordResetSuccess === true && (
+          <p
+            role="status"
+            className="rounded-md border border-status-running/30 bg-status-running/10 px-4 py-3 text-sm text-secondary-foreground"
+          >
+            Your password has been reset. Sign in with your new password.
+          </p>
+        )}
       {serverErrors.length > 0 && (
         <div
           role="alert"
@@ -103,6 +127,16 @@ export function LoginForm() {
           </span>
         )}
       </label>
+
+      <p className="-mt-2 text-right text-sm">
+        <Link
+          to="/forgot-password"
+          state={{ email }}
+          className="font-semibold text-accent hover:text-foreground"
+        >
+          Forgot password?
+        </Link>
+      </p>
 
       <button
         type="submit"

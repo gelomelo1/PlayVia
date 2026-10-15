@@ -7,6 +7,7 @@ services:
     command: sleep infinity
     volumes:
       - ../../..:/workspaces/playvia:cached
+      - ./mailpit/certs/ca.crt:/usr/local/share/ca-certificates/mailpit-ca.crt:ro
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -18,9 +19,18 @@ services:
       Database__Username: playvia
       Database__Password: playvia-dev
       Authentication__EmailConfirmation__FrontendBaseUrl: http://localhost:5173
+      Email__Smtp__Host: mailpit
+      Email__Smtp__Port: "1025"
+      Email__Smtp__FromAddress: noreply@playvia.local
+      Email__Smtp__UseSsl: "false"
+      Email__Smtp__CheckCertificateRevocation: "false"
+      IGDB__ClientId: "${IGDB_CLIENT_ID:-}"
+      IGDB__ClientSecret: "${IGDB_CLIENT_SECRET:-}"
     depends_on:
       database:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   database:
     image: postgres:18-alpine
@@ -39,6 +49,18 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
+
+  mailpit:
+    image: axllent/mailpit:latest
+    environment:
+      MP_SMTP_TLS_CERT: /certs/mailpit.crt
+      MP_SMTP_TLS_KEY: /certs/mailpit.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    volumes:
+      - ./mailpit/certs/mailpit.crt:/certs/mailpit.crt:ro
+      - ./mailpit/certs/mailpit.key:/certs/mailpit.key:ro
+    ports:
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres-dev-data:

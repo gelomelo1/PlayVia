@@ -34,6 +34,8 @@ public sealed class PlayViaDbContext(
 
     public DbSet<Secret> Secrets => Set<Secret>();
 
+    public DbSet<PendingRegistration> PendingRegistrations => Set<PendingRegistration>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Először az Identity alapmodellje.
@@ -48,6 +50,8 @@ typeof(AgentConfiguration).Assembly);
 
         modelBuilder.ApplyConfigurationsFromAssembly(
 typeof(ApplicationUserConfiguration).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(
+            typeof(PendingRegistrationConfiguration).Assembly);
 
         modelBuilder.ApplyConfigurationsFromAssembly(
 typeof(ArtifactConfiguration).Assembly);

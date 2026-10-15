@@ -10,12 +10,13 @@ export interface LoginRequest {
   password: string
 }
 
-export interface RegisterRequest extends LoginRequest {
-  displayName: string
-}
-
 export interface AuthMessageResponse {
   message: string
+}
+
+export interface RegistrationVerificationResponse {
+  isValid: boolean
+  status: string | null
 }
 
 export interface ValidationProblemDetails {

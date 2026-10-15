@@ -31,6 +31,7 @@ public sealed class SmtpEmailSender(
         message.Body = new BodyBuilder { HtmlBody = htmlBody }.ToMessageBody();
 
         using var client = new SmtpClient();
+        client.CheckCertificateRevocation = settings.CheckCertificateRevocation;
         var socketOptions = settings.UseSsl
             ? SecureSocketOptions.SslOnConnect
             : SecureSocketOptions.StartTls;

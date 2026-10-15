@@ -18,3 +18,6 @@
 Thumbs.db
 *.log
 *.dump
+
+# Local Mailpit development CA and server certificates.
+/src/infrastructure/compose/mailpit/certs/

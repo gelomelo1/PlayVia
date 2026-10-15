@@ -16,6 +16,18 @@ public sealed class ApplicationUserConfiguration
             .HasMaxLength(160)
             .IsRequired();
 
+        builder.Property(x => x.NormalizedDisplayName)
+            .HasMaxLength(160)
+            .IsRequired();
+
+        builder.HasIndex(x => x.NormalizedDisplayName)
+            .IsUnique()
+            .HasDatabaseName("DisplayNameIndex");
+
+        builder.HasIndex(x => x.CompletedRegistrationId)
+            .IsUnique()
+            .HasDatabaseName("CompletedRegistrationIdIndex");
+
         builder.Property(x => x.CreatedAt)
             .HasDefaultValueSql("now()");
     }

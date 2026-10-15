@@ -1,4 +1,9 @@
 @PlayVia_Api_HostAddress = http://localhost:8080
+@csrfToken = replace-with-token-from-csrf-response
+@registrationId = replace-with-registration-id-from-email-link
+@verificationToken = replace-with-token-from-email-link
+@passwordResetUserId = replace-with-user-id-from-password-reset-email
+@passwordResetToken = replace-with-token-from-password-reset-email
 
 GET {{PlayVia_Api_HostAddress}}/api/health
 Accept: application/json
@@ -10,5 +15,91 @@ Accept: application/json
 
 ###
 
+GET {{PlayVia_Api_HostAddress}}/api/games
+Accept: application/json
+
+###
+
+GET {{PlayVia_Api_HostAddress}}/api/games/00000000-0000-0000-0000-000000000000
+Accept: application/json
+
+###
+
 GET {{PlayVia_Api_HostAddress}}/openapi/v1.json
 Accept: application/json
+
+###
+
+GET {{PlayVia_Api_HostAddress}}/api/auth/csrf
+Accept: application/json
+
+###
+
+POST {{PlayVia_Api_HostAddress}}/api/auth/registration/start
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "email": "new-user@example.test"
+}
+
+###
+
+POST {{PlayVia_Api_HostAddress}}/api/auth/registration/verify
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "registrationId": "{{registrationId}}",
+  "token": "{{verificationToken}}"
+}
+
+###
+
+GET {{PlayVia_Api_HostAddress}}/api/auth/display-name/availability?displayName=Gellert
+Accept: application/json
+
+###
+
+POST {{PlayVia_Api_HostAddress}}/api/auth/registration/complete
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "registrationId": "{{registrationId}}",
+  "token": "{{verificationToken}}",
+  "displayName": "Gellert",
+  "password": "A-strong-passphrase-123"
+}
+
+###
+
+POST {{PlayVia_Api_HostAddress}}/api/auth/registration/resend
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "email": "new-user@example.test"
+}
+
+###
+
+POST {{PlayVia_Api_HostAddress}}/api/auth/password/forgot
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "email": "user@example.test"
+}
+
+###
+
+POST {{PlayVia_Api_HostAddress}}/api/auth/password/reset
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "userId": "{{passwordResetUserId}}",
+  "token": "{{passwordResetToken}}",
+  "password": "A-new-strong-passphrase-123"
+}

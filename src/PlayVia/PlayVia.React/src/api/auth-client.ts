@@ -1,57 +1,105 @@
 import axios from 'axios'
-import { apiClient } from './axios-client'
+import { apiClient, invalidateCsrfToken } from './axios-client'
 import type {
   AuthMessageResponse,
   AuthenticatedUser,
   LoginRequest,
-  RegisterRequest,
+  RegistrationVerificationResponse,
   ValidationProblemDetails,
 } from '../types/auth'
-
-interface CsrfTokenResponse {
-  token: string
-}
-
-async function getCsrfToken() {
-  const { data } = await apiClient.get<CsrfTokenResponse>('/api/auth/csrf')
-  return data.token
-}
-
-async function postWithCsrf<TResponse, TBody>(
-  url: string,
-  body: TBody,
-): Promise<TResponse> {
-  const token = await getCsrfToken()
-  const { data } = await apiClient.post<TResponse>(url, body, {
-    headers: { 'X-CSRF-TOKEN': token },
-  })
-  return data
-}
 
 export async function getCurrentUser() {
   const { data } = await apiClient.get<AuthenticatedUser>('/api/auth/me')
   return data
 }
 
-export function login(request: LoginRequest) {
-  return postWithCsrf<AuthenticatedUser, LoginRequest>(
+export async function login(request: LoginRequest) {
+  const { data } = await apiClient.post<AuthenticatedUser>(
     '/api/auth/login',
     request,
   )
+  invalidateCsrfToken()
+  return data
 }
 
-export function register(request: RegisterRequest) {
-  return postWithCsrf<AuthMessageResponse, RegisterRequest>(
-    '/api/auth/register',
+export async function requestPasswordReset(email: string) {
+  const { data } = await apiClient.post<AuthMessageResponse>(
+    '/api/auth/password/forgot',
+    { email },
+  )
+  return data
+}
+
+export async function resetPassword(request: {
+  userId: string
+  token: string
+  password: string
+}) {
+  const { data } = await apiClient.post<AuthMessageResponse>(
+    '/api/auth/password/reset',
     request,
   )
+  return data
+}
+
+export async function startRegistration(email: string) {
+  const { data } = await apiClient.post<AuthMessageResponse>(
+    '/api/auth/registration/start',
+    { email },
+  )
+  return data
+}
+
+export async function resendRegistration(email: string) {
+  const { data } = await apiClient.post<AuthMessageResponse>(
+    '/api/auth/registration/resend',
+    { email },
+  )
+  return data
+}
+
+export async function verifyRegistration(
+  registrationId: string,
+  token: string,
+) {
+  const { data } = await apiClient.post<RegistrationVerificationResponse>(
+    '/api/auth/registration/verify',
+    { registrationId, token },
+  )
+  return data
+}
+
+export async function completeRegistration(request: {
+  registrationId: string
+  token: string
+  displayName: string
+  password: string
+}) {
+  const { data } = await apiClient.post<AuthMessageResponse>(
+    '/api/auth/registration/complete',
+    request,
+  )
+  return data
+}
+
+export async function checkDisplayNameAvailability(
+  displayName: string,
+  signal?: AbortSignal,
+) {
+  const { data } = await apiClient.get<{
+    isValid: boolean
+    isAvailable: boolean
+    message: string | null
+  }>('/api/auth/display-name/availability', {
+    params: { displayName },
+    signal,
+  })
+  return data
 }
 
 export async function logout() {
-  const token = await getCsrfToken()
-  await apiClient.post('/api/auth/logout', undefined, {
-    headers: { 'X-CSRF-TOKEN': token },
-  })
+  await apiClient.post('/api/auth/logout')
+  invalidateCsrfToken()
 }
 
 export function getAuthErrorMessages(error: unknown, fallback: string) {

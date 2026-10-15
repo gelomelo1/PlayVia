@@ -1,6 +1,7 @@
-import type { Game } from '../../assets/mock/mockData'
+import type { Game } from '../../api/generated/models'
 import { useAuthStore } from '../../contexts/auth-store'
 import { useRequireLogin } from '../../hooks/use-require-login'
+import AttributeChip from '../Common/AttributeChip'
 
 interface GameCardProps {
   game: Game
@@ -34,40 +35,46 @@ export default function GameCard({ game }: GameCardProps) {
     >
       {/* Cover image */}
       <div className="relative aspect-[3/4] overflow-hidden bg-secondary">
-        <img
-          src={game.coverImage}
-          alt={game.name}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-          loading="lazy"
-        />
+        {game.coverImage ? (
+          <img
+            src={game.coverImage}
+            alt={game.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            loading="lazy"
+          />
+        ) : (
+          <div
+            className="w-full h-full"
+            role="img"
+            aria-label="Cover art unavailable"
+          />
+        )}
         {/* Gradient overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-card via-transparent to-transparent opacity-80" />
 
         {/* Genre badge top-right */}
         <div className="absolute top-2 right-2">
           <span className="text-[10px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-background/80 backdrop-blur-sm text-muted-foreground border border-border/50">
-            {game.genre}
+            {game.genre || 'Genre unavailable'}
           </span>
         </div>
 
-        {/* Max players bottom-left */}
-        <div className="absolute bottom-2 left-2">
-          <span className="text-[10px] font-mono text-muted-foreground flex items-center gap-1">
-            <svg
-              className="w-3 h-3"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
-              />
-            </svg>
-            Up to {game.maxPlayers.toLocaleString()}
-          </span>
+        {/* Server definition counts */}
+        <div className="absolute bottom-2 left-2 right-2 flex flex-wrap gap-1">
+          <AttributeChip
+            title={`PlayVia Official · ${game.officialDefinitionCount}`}
+            foregroundColor="text-accent"
+            backgroundColor="bg-accent/10"
+            outlineColor="border-accent/25"
+            size="sm"
+          />
+          <AttributeChip
+            title={`Community · ${game.communityDefinitionCount}`}
+            foregroundColor="text-secondary-foreground"
+            backgroundColor="bg-secondary"
+            outlineColor="border-border"
+            size="sm"
+          />
         </div>
       </div>
 
@@ -75,10 +82,10 @@ export default function GameCard({ game }: GameCardProps) {
       <div className="flex flex-col flex-1 p-3 gap-2">
         <div>
           <h3 className="font-display font-bold text-base text-foreground leading-tight">
-            {game.name}
+            {game.name || 'Game metadata unavailable'}
           </h3>
           <p className="text-xs text-muted-foreground mt-1 leading-relaxed line-clamp-2">
-            {game.description}
+            {game.description || 'Description unavailable.'}
           </p>
         </div>
 
@@ -109,7 +116,7 @@ export default function GameCard({ game }: GameCardProps) {
               d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
             />
           </svg>
-          <span className="font-mono">{game.versions[0]}</span>
+          <span className="font-mono">{game.versions[0] || 'N/A'}</span>
           {game.versions.length > 1 && (
             <span className="text-muted-foreground/60">
               +{game.versions.length - 1} more

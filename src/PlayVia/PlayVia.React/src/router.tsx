@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router'
+import { createBrowserRouter, redirect } from 'react-router'
 import { RequireAuth } from './components/Common/RequireAuth'
 import { Layout } from './pages/Layout'
 
@@ -8,6 +8,9 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
+        loader: () => redirect('/games'),
+      },
+      {
         path: '/games',
         lazy: () =>
           import('./pages/GamesPage').then((module) => ({
@@ -36,10 +39,38 @@ export const router = createBrowserRouter([
           })),
       },
       {
+        path: '/forgot-password',
+        lazy: () =>
+          import('./pages/ForgotPasswordPage').then((module) => ({
+            Component: module.ForgotPasswordPage,
+          })),
+      },
+      {
+        path: '/reset-password',
+        lazy: () =>
+          import('./pages/ResetPasswordPage').then((module) => ({
+            Component: module.ResetPasswordPage,
+          })),
+      },
+      {
         path: '/register',
         lazy: () =>
           import('./pages/RegisterPage').then((module) => ({
             Component: module.RegisterPage,
+          })),
+      },
+      {
+        path: '/registration-sent',
+        lazy: () =>
+          import('./pages/RegistrationSentPage').then((module) => ({
+            Component: module.RegistrationSentPage,
+          })),
+      },
+      {
+        path: '/complete-registration',
+        lazy: () =>
+          import('./pages/CompleteRegistrationPage').then((module) => ({
+            Component: module.CompleteRegistrationPage,
           })),
       },
       {

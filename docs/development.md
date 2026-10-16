@@ -1,5 +1,17 @@
 # Development
 
+Before creating or reopening the Dev Container, create the local Compose
+environment file from its template and add your IGDB credentials:
+
+```bash
+cp src/infrastructure/compose/.env.dev.example src/infrastructure/compose/.env.dev
+```
+
+Edit `src/infrastructure/compose/.env.dev` and set `IGDB__ClientId` and
+`IGDB__ClientSecret`. Compose loads this file into the development container;
+it is ignored by Git, so the credentials persist on your machine across
+container recreations without being committed.
+
 Open the repository root and reopen it in the Dev Container. VS Code reads
 `.devcontainer/devcontainer.json`, uses the service under
 `src/infrastructure/compose/compose.dev.yml`, applies its Features, installs C#
@@ -59,10 +71,15 @@ Development.
 ## Game catalog metadata
 
 The public `GET /api/games` and `GET /api/games/{id}` endpoints use active
-database game records and enrich them through IGDB. Configure `IGDB__ClientId`
-and `IGDB__ClientSecret` in the API environment (Compose accepts
-`IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`). These credentials are server-only;
-do not add them to React configuration or commit populated environment files.
+database game records and enrich them through IGDB. For development, configure
+the credentials in `src/infrastructure/compose/.env.dev` as described above.
+After changing them, recreate the Dev Container so Compose passes the updated
+environment to the API. In production, configure `IGDB_CLIENT_ID` and
+`IGDB_CLIENT_SECRET` in the production environment file; Compose maps them to
+the API's `IGDB__ClientId` and `IGDB__ClientSecret` settings. These credentials
+are server-only; do not add them to React configuration or commit populated
+environment files.
+
 If games are active but IGDB credentials are missing or the provider is
 unavailable, the API returns a gateway error rather than fabricated metadata.
 

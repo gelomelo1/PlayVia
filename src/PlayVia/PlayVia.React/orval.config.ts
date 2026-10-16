@@ -7,6 +7,7 @@ export default {
       target: openApiUrl,
     },
     output: {
+      clean: true,
       mode: 'tags-split',
       target: './src/api/generated',
       schemas: './src/api/generated/models',

@@ -19,7 +19,10 @@ Application remain independent of persistence packages.
 - Hangfire uses the same PostgreSQL database and creates its own job-storage
   schema when the API starts; EF migrations do not manage that schema.
 
-`Entity` includes optional `CreatedByUserId` and `UpdatedByUserId` audit fields.
+All Guid primary keys use UUIDv7 generation in EF Core and PostgreSQL 18's
+`uuidv7()` database default. Foreign keys are not assigned UUID defaults.
+`Entity` includes optional `CreatedByUserId` and `UpdatedByUserId` audit fields
+with centrally configured optional user navigations.
 Resources that implement `IOwnedEntity` also have an `OwnerUserId`; shared
 records are not implicitly owned by their creator. ASP.NET Identity's
 `AspNetUserLogins` table stores external provider/key pairs linked to users,
@@ -51,6 +54,14 @@ or, from the Dev Container terminal:
 ```bash
 bash src/infrastructure/scripts/migrate.sh
 ```
+
+The wrapper also runs the API's `--migrate` mode after applying EF migrations,
+which provisions the platform account using the configured email sender.
+When `ASPNETCORE_ENVIRONMENT=Development`, it also ensures a sample IGDB game
+(`121`) and a public, published PlayVia server definition, version, and
+placeholder artifact exist for catalog testing. These sample records are
+created only by the development migration workflow and are not seeded in
+production.
 
 To add business tables:
 
@@ -115,8 +126,23 @@ docker compose --env-file src/infrastructure/compose/.env.prod -f src/infrastruc
 Startup order is PostgreSQL healthy → migration job exits successfully → API
 starts. A migration failure prevents API startup. The `migrations` service runs
 the same published API image with `--migrate`; it opens no HTTP listener and
-requires no SDK, EF CLI or Dev Container. Successful repeated runs apply only
-pending migrations.
+requires no SDK, EF CLI or Dev Container. In addition to applying pending EF
+migrations, this command ensures the confirmed `PlayVia` platform owner account
+exists, using `Email__Smtp__FromAddress` as its email. The default is
+`noreply@playvia.com`; if the sender address changes, the account email is
+updated on the next migration run. Successful repeated runs apply only pending
+migrations and keep the account synchronized.
+
+To use the platform account as `OwnerUserId` when inserting an official server
+definition, look up its database ID using the configured sender address:
+
+```sql
+SELECT "Id"
+FROM "AspNetUsers"
+WHERE "Email" = 'noreply@playvia.com';
+```
+
+Replace the example address if `SMTP_FROM_ADDRESS` is overridden.
 
 Inspect migration logs:
 

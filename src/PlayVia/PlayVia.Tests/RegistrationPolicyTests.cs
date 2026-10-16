@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using PlayVia.Application.Dtos.Authentication;
 using PlayVia.Domain.Entities;
+using PlayVia.Domain.Validations;
 
 namespace PlayVia.Tests;
 

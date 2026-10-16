@@ -1,3 +1,5 @@
 # Validations
 
-Keep rules that determine whether domain data is valid here. For example, a game validation can reject a blank game name before it is saved.
+Keep domain- and entity-level rules that determine whether business data is
+valid here. For example, `DisplayNamePolicy` validates a domain display name.
+DTO and request validation belongs in `Application/Validations`.

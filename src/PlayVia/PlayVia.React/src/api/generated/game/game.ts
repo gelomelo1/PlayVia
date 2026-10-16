@@ -17,7 +17,7 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { Game, ProblemDetails } from '../models'
+import type { GameDetailsDto, GameSummaryDto, ProblemDetails } from '../models'
 
 import { customInstance } from '../../axios-client'
 
@@ -45,7 +45,7 @@ export const getApiGames = (
   options?: SecondParameter<typeof customInstance>,
   signal?: AbortSignal,
 ) => {
-  return customInstance<Game[]>(
+  return customInstance<GameSummaryDto[]>(
     { url: `/api/games`, method: 'GET', signal },
     options,
   )
@@ -172,7 +172,7 @@ export const getApiGamesId = (
   options?: SecondParameter<typeof customInstance>,
   signal?: AbortSignal,
 ) => {
-  return customInstance<Game>(
+  return customInstance<GameDetailsDto>(
     { url: `/api/games/${id}`, method: 'GET', signal },
     options,
   )

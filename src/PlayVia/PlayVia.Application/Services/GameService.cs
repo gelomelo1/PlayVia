@@ -1,12 +1,12 @@
 using PlayVia.Application.Dtos.Games;
 using PlayVia.Application.Exceptions;
 using PlayVia.Application.Interfaces;
+using PlayVia.Application.Mappings;
 
 namespace PlayVia.Application.Services;
 
 public sealed class GameService : IGameService
 {
-    private const string VersionPlaceholder = "N/A";
     private readonly IGameCatalogRepository _gameCatalogRepository;
     private readonly IReadOnlyDictionary<string, IExternalGameProvider> _providers;
 
@@ -20,19 +20,24 @@ public sealed class GameService : IGameService
             StringComparer.OrdinalIgnoreCase);
     }
 
-    public async Task<IReadOnlyList<GameDto>> GetAllAsync(
+    public async Task<IReadOnlyList<GameSummaryDto>> GetAllAsync(
         CancellationToken cancellationToken)
     {
         var games = await _gameCatalogRepository.GetActiveGamesAsync(
             cancellationToken);
-        return await EnrichAsync(games, cancellationToken);
+        var metadataByGame = await GetMetadataAsync(
+            games.Select(game => (game.Id, game.ExternalProvider, game.ExternalGameId)),
+            cancellationToken);
+
+        return games.Select(game =>
+            GameMappings.ToSummary(game, GetMetadata(metadataByGame, game.Id))).ToArray();
     }
 
-    public async Task<GameDto?> GetByIdAsync(
+    public async Task<GameDetailsDto?> GetDetailsByIdAsync(
         Guid id,
         CancellationToken cancellationToken)
     {
-        var game = await _gameCatalogRepository.GetActiveGameByIdAsync(
+        var game = await _gameCatalogRepository.GetActiveGameDetailsByIdAsync(
             id,
             cancellationToken);
         if (game is null)
@@ -40,17 +45,21 @@ public sealed class GameService : IGameService
             return null;
         }
 
-        var enriched = await EnrichAsync([game], cancellationToken);
-        return enriched[0];
+        var metadataByGame = await GetMetadataAsync(
+            [(game.Game.Id, game.Game.ExternalProvider, game.Game.ExternalGameId)],
+            cancellationToken);
+        var metadata = GetMetadata(metadataByGame, game.Game.Id);
+        return GameMappings.ToDetails(game, metadata);
     }
 
-    private async Task<IReadOnlyList<GameDto>> EnrichAsync(
-        IReadOnlyList<GameCatalogEntry> games,
+    private async Task<Dictionary<Guid, ExternalGameMetadata>> GetMetadataAsync(
+        IEnumerable<(Guid Id, string ProviderName, string ExternalGameId)> games,
         CancellationToken cancellationToken)
     {
+        var entries = games.ToArray();
         var metadataByGame = new Dictionary<Guid, ExternalGameMetadata>();
-        foreach (var providerGroup in games.GroupBy(
-                     entry => entry.Game.ExternalProvider,
+        foreach (var providerGroup in entries.GroupBy(
+                     game => game.ProviderName,
                      StringComparer.OrdinalIgnoreCase))
         {
             if (!_providers.TryGetValue(providerGroup.Key, out var provider))
@@ -60,47 +69,28 @@ public sealed class GameService : IGameService
                     $"No game metadata provider is registered for '{providerGroup.Key}'.");
             }
 
-            var entries = providerGroup.ToArray();
+            var providerGames = providerGroup.ToArray();
             var metadata = await provider.GetGamesAsync(
-                entries.Select(entry => entry.Game.ExternalGameId).ToArray(),
+                providerGames.Select(game => game.ExternalGameId).ToArray(),
                 cancellationToken);
 
-            foreach (var entry in entries)
+            foreach (var game in providerGames)
             {
-                if (metadata.TryGetValue(entry.Game.ExternalGameId, out var gameMetadata))
+                if (metadata.TryGetValue(game.ExternalGameId, out var gameMetadata))
                 {
-                    metadataByGame[entry.Game.Id] = gameMetadata;
+                    metadataByGame[game.Id] = gameMetadata;
                 }
             }
         }
 
-        return games.Select(entry =>
-        {
-            metadataByGame.TryGetValue(entry.Game.Id, out var metadata);
-            return Map(entry, metadata);
-        }).ToArray();
+        return metadataByGame;
     }
 
-    private static GameDto Map(
-        GameCatalogEntry entry,
-        ExternalGameMetadata? metadata)
+    private static ExternalGameMetadata? GetMetadata(
+        IReadOnlyDictionary<Guid, ExternalGameMetadata> metadataByGame,
+        Guid gameId)
     {
-        var tags = (metadata?.Tags ?? [])
-            .Where(tag => !string.IsNullOrWhiteSpace(tag))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(5)
-            .ToArray();
-
-        return new GameDto(
-            entry.Game.Id.ToString("D"),
-            metadata?.Name ?? string.Empty,
-            metadata?.Description ?? string.Empty,
-            tags,
-            metadata?.CoverImage ?? string.Empty,
-            metadata?.BannerImage ?? string.Empty,
-            [VersionPlaceholder],
-            metadata?.Genre ?? string.Empty,
-            entry.OfficialDefinitionCount,
-            entry.CommunityDefinitionCount);
+        metadataByGame.TryGetValue(gameId, out var metadata);
+        return metadata;
     }
 }

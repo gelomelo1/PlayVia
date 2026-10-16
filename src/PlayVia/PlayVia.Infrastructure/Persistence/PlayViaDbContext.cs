@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.ValueGeneration;
 using PlayVia.Domain.Entities;
 
 using PlayVia.Infrastructure.Persistence.Configurations;
@@ -43,36 +45,23 @@ public sealed class PlayViaDbContext(
 
         // Utána a saját konfigurációink.
         modelBuilder.ApplyConfigurationsFromAssembly(
-            typeof(GameConfiguration).Assembly);
+            typeof(PlayViaDbContext).Assembly);
 
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(AgentConfiguration).Assembly);
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            var primaryKey = entityType.FindPrimaryKey();
+            if (primaryKey is not { Properties.Count: 1 } ||
+                primaryKey.Properties[0].ClrType != typeof(Guid))
+            {
+                continue;
+            }
 
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(ApplicationUserConfiguration).Assembly);
-        modelBuilder.ApplyConfigurationsFromAssembly(
-            typeof(PendingRegistrationConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(ArtifactConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(DeploymentTargetConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(SecretConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(ServerDefinitionConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(ServerDefinitionVersionConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(ServerInstanceConfiguration).Assembly);
-
-        modelBuilder.ApplyConfigurationsFromAssembly(
-typeof(ServerOperationConfiguration).Assembly);
+            modelBuilder.Entity(entityType.ClrType)
+                .Property<Guid>(primaryKey.Properties[0].Name)
+                .HasValueGenerator<UuidV7ValueGenerator>()
+                .HasDefaultValueSql("uuidv7()")
+                .ValueGeneratedOnAdd();
+        }
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -113,5 +102,13 @@ typeof(ServerOperationConfiguration).Assembly);
                 entry.Entity.UpdatedAt = now;
             }
         }
+
     }
+}
+
+public sealed class UuidV7ValueGenerator : ValueGenerator<Guid>
+{
+    public override Guid Next(EntityEntry entry) => Guid.CreateVersion7();
+
+    public override bool GeneratesTemporaryValues => false;
 }

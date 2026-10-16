@@ -13,17 +13,145 @@ public sealed class GameCatalogRepository(
     public async Task<IReadOnlyList<GameCatalogEntry>> GetActiveGamesAsync(
         CancellationToken cancellationToken)
     {
-        return await CreateActiveGamesQuery()
+        var games = await CreateActiveGamesQuery()
             .ToListAsync(cancellationToken);
+        if (games.Count == 0)
+        {
+            return games;
+        }
+
+        var gameIds = games.Select(game => game.Id).ToArray();
+        var publishedVersions = await (
+            from version in database.ServerDefinitionVersions.AsNoTracking()
+            join definition in database.ServerDefinitions.AsNoTracking()
+                on version.ServerDefinitionId equals definition.Id
+            where gameIds.Contains(definition.GameId) &&
+                  definition.Status == ServerDefinitionStatus.Published &&
+                  definition.Visibility == ServerDefinitionVisibility.Public &&
+                  version.Status == ServerDefinitionVersionStatus.Published &&
+                  version.ArtifactId != null &&
+                  version.PublishedAt != null &&
+                  version.ResolvedManifestJson != null
+            select new
+            {
+                definition.GameId,
+                version.Version,
+                PublishedAt = version.PublishedAt!.Value
+            })
+            .GroupBy(version => new { version.GameId, version.Version })
+            .Select(group => new
+            {
+                group.Key.GameId,
+                group.Key.Version,
+                PublishedAt = group.Max(version => version.PublishedAt)
+            })
+            .OrderByDescending(version => version.PublishedAt)
+            .ThenBy(version => version.Version)
+            .ToListAsync(cancellationToken);
+
+        var versionsByGame = publishedVersions
+            .GroupBy(version => version.GameId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<string>)group
+                    .Select(version => version.Version)
+                    .ToArray());
+
+        return games.Select(game => game with
+        {
+            Versions = versionsByGame.GetValueOrDefault(game.Id, [])
+        }).ToArray();
     }
 
-    public Task<GameCatalogEntry?> GetActiveGameByIdAsync(
+    public async Task<GameDetailsCatalogEntry?> GetActiveGameDetailsByIdAsync(
         Guid id,
         CancellationToken cancellationToken)
     {
-        return CreateActiveGamesQuery(id)
+        var game = await CreateActiveGamesQuery(id)
             .FirstOrDefaultAsync(cancellationToken);
+        if (game is null)
+        {
+            return null;
+        }
+
+        var definitions = await database.ServerDefinitions
+            .AsNoTracking()
+            .Where(definition =>
+                definition.GameId == id &&
+                definition.Status == ServerDefinitionStatus.Published &&
+                definition.Visibility == ServerDefinitionVisibility.Public &&
+                database.ServerDefinitionVersions.Any(version =>
+                    version.ServerDefinitionId == definition.Id &&
+                    version.Status == ServerDefinitionVersionStatus.Published &&
+                    version.ArtifactId != null &&
+                    version.PublishedAt != null &&
+                    version.ResolvedManifestJson != null))
+            .OrderBy(definition => definition.Id)
+            .Select(definition => new
+            {
+                definition.Id,
+                definition.Name,
+                definition.Description,
+                Publisher = definition.PublisherType == PublisherType.Platform
+                    ? "PlayVia"
+                    : definition.OwnerUser.DisplayName,
+                definition.PublisherType,
+                definition.Status,
+                definition.Visibility
+            })
+            .ToListAsync(cancellationToken);
+
+        var definitionIds = definitions
+            .Select(definition => definition.Id)
+            .ToArray();
+        var versions = definitionIds.Length == 0
+            ? new List<PublishedVersionRow>()
+            : await database.ServerDefinitionVersions
+                .AsNoTracking()
+                .Where(version =>
+                    definitionIds.Contains(version.ServerDefinitionId) &&
+                    version.Status == ServerDefinitionVersionStatus.Published &&
+                    version.ArtifactId != null &&
+                    version.PublishedAt != null &&
+                    version.ResolvedManifestJson != null)
+                .OrderByDescending(version => version.PublishedAt)
+                .ThenBy(version => version.Id)
+                .Select(version => new PublishedVersionRow(
+                    version.ServerDefinitionId,
+                    new PublishedVersionCatalogEntry(
+                        version.Id,
+                        version.Version,
+                        version.PublishedAt!.Value)))
+                .ToListAsync(cancellationToken);
+        var versionsByDefinition = versions
+            .GroupBy(version => version.ServerDefinitionId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(version => version.Entry).ToArray());
+
+        var catalogDefinitions = definitions.Select(definition =>
+        {
+            var publishedVersions = versionsByDefinition.GetValueOrDefault(
+                definition.Id,
+                []);
+            return new ServerDefinitionCatalogEntry(
+                definition.Id,
+                definition.Name,
+                definition.Description,
+                definition.Publisher,
+                definition.PublisherType,
+                definition.Status,
+                definition.Visibility,
+                publishedVersions.Length,
+                publishedVersions[0]);
+        }).ToArray();
+
+        return new GameDetailsCatalogEntry(game, catalogDefinitions);
     }
+
+    private sealed record PublishedVersionRow(
+        Guid ServerDefinitionId,
+        PublishedVersionCatalogEntry Entry);
 
     private IQueryable<GameCatalogEntry> CreateActiveGamesQuery(Guid? id = null)
     {
@@ -49,12 +177,15 @@ public sealed class GameCatalogRepository(
         return games
             .OrderBy(game => game.Id)
             .Select(game => new GameCatalogEntry(
-                game,
+                game.Id,
+                game.ExternalProvider,
+                game.ExternalGameId,
                 publicDefinitions.Count(definition =>
                     definition.GameId == game.Id &&
                     definition.PublisherType == PublisherType.Platform),
                 publicDefinitions.Count(definition =>
                     definition.GameId == game.Id &&
-                    definition.PublisherType == PublisherType.Community)));
+                    definition.PublisherType == PublisherType.Community),
+                Array.Empty<string>()));
     }
 }

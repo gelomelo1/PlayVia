@@ -1,7 +1,9 @@
-import { GAMES, SERVERS } from '../assets/mock/mockData'
+import { useGetApiGames } from '../api/generated'
+import { SERVERS } from '../assets/mock/mockData'
 import { ServerCard } from '../components/MyServers/ServerCard'
 
 export function MyServersPage() {
+  const { data: games = [] } = useGetApiGames()
   const running = SERVERS.filter((s) => s.status === 'running').length
 
   const handleCreateServer = () => {
@@ -99,7 +101,9 @@ export function MyServersPage() {
       {SERVERS.length > 0 ? (
         <div className="space-y-3">
           {SERVERS.map((server) => {
-            const game = GAMES.find((g) => g.id === server.gameId)!
+            const game = games.find(
+              (candidate) => candidate.id === server.gameId,
+            )
             return (
               <ServerCard
                 key={server.id}

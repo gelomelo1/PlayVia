@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace PlayVia.Domain.Entities;
+namespace PlayVia.Domain.Validations;
 
 public static partial class DisplayNamePolicy
 {

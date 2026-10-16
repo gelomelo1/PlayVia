@@ -13,27 +13,27 @@ public sealed class GameController(IGameService gameService) : ControllerBase
 {
     /// <summary>Returns all active games in the public catalog.</summary>
     [HttpGet]
-    [ProducesResponseType(typeof(IReadOnlyList<GameDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<GameSummaryDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<IReadOnlyList<GameDto>>> GetAll(
+    public async Task<ActionResult<IReadOnlyList<GameSummaryDto>>> GetAll(
         CancellationToken cancellationToken)
     {
         var games = await gameService.GetAllAsync(cancellationToken);
         return Ok(games);
     }
 
-    /// <summary>Returns one active game from the public catalog.</summary>
+    /// <summary>Returns details for one active game in the public catalog.</summary>
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(typeof(GameDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(GameDetailsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<GameDto>> GetById(
+    public async Task<ActionResult<GameDetailsDto>> GetDetailsById(
         Guid id,
         CancellationToken cancellationToken)
     {
-        var game = await gameService.GetByIdAsync(id, cancellationToken);
+        var game = await gameService.GetDetailsByIdAsync(id, cancellationToken);
         return game is null ? NotFound() : Ok(game);
     }
 }

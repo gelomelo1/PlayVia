@@ -22,5 +22,7 @@ public sealed class ServerDefinition : Entity, IOwnedEntity
     public ServerDefinitionStatus Status { get; set; }
         = ServerDefinitionStatus.Draft;
 
+    public ApplicationUser OwnerUser { get; set; } = null!;
     public Game Game { get; set; } = null!;
+    public ICollection<ServerDefinitionVersion> Versions { get; set; } = [];
 }

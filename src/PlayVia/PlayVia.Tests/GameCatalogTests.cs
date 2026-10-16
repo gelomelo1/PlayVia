@@ -12,6 +12,47 @@ namespace PlayVia.Tests;
 public sealed class GameCatalogTests
 {
     [Fact]
+    public async Task EntityPrimaryKeysUseUuidV7WhenUnsetAndPreserveAssignedIds()
+    {
+        var options = new DbContextOptionsBuilder<PlayViaDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        await using var database = new PlayViaDbContext(options);
+        var assignedId = Guid.NewGuid();
+        var assigned = new Game
+        {
+            Id = assignedId,
+            ExternalGameId = "assigned"
+        };
+        var generated = new Game
+        {
+            Id = Guid.Empty,
+            ExternalGameId = "generated"
+        };
+        database.Games.AddRange(assigned, generated);
+
+        await database.SaveChangesAsync();
+
+        Assert.Equal(assignedId, assigned.Id);
+        Assert.Equal('7', generated.Id.ToString("D")[14]);
+        var idProperty = database.Model
+            .FindEntityType(typeof(Game))!
+            .FindProperty(nameof(Entity.Id))!;
+        Assert.Equal("uuidv7()", idProperty.GetDefaultValueSql());
+        var gameType = database.Model.FindEntityType(typeof(Game))!;
+        Assert.NotNull(gameType.FindNavigation(nameof(Game.ServerDefinitions)));
+        var createdBy = gameType.FindNavigation(nameof(Entity.CreatedByUser))!;
+        Assert.Equal(
+            nameof(Entity.CreatedByUserId),
+            Assert.Single(createdBy.ForeignKey.Properties).Name);
+        Assert.Equal(nameof(ApplicationUser.CreatedGames), createdBy.Inverse?.Name);
+        var definitionType = database.Model
+            .FindEntityType(typeof(ServerDefinition))!;
+        Assert.NotNull(
+            definitionType.FindNavigation(nameof(ServerDefinition.Versions)));
+    }
+
+    [Fact]
     public async Task RepositoryReturnsActiveGamesAndCountsOnlyPublicPublishedDefinitions()
     {
         var options = new DbContextOptionsBuilder<PlayViaDbContext>()
@@ -20,15 +61,20 @@ public sealed class GameCatalogTests
         await using var database = new PlayViaDbContext(options);
         var activeGame = CreateGame("active", isActive: true);
         var inactiveGame = CreateGame("inactive", isActive: false);
+        var owner = CreateUser();
         var publishedPlatformDefinition = CreateDefinition(
             activeGame,
+            owner,
             PublisherType.Platform);
         var publishedCommunityDefinition = CreateDefinition(
             activeGame,
+            owner,
             PublisherType.Community);
         var publishedDefinitionWithoutVersion = CreateDefinition(
             activeGame,
+            owner,
             PublisherType.Community);
+        database.Users.Add(owner);
         database.Games.AddRange(activeGame, inactiveGame);
         database.ServerDefinitions.AddRange(
             publishedPlatformDefinition,
@@ -36,36 +82,82 @@ public sealed class GameCatalogTests
             publishedDefinitionWithoutVersion,
             CreateDefinition(
                 activeGame,
+                owner,
                 PublisherType.Platform,
                 ServerDefinitionVisibility.Private),
             CreateDefinition(
                 activeGame,
+                owner,
                 PublisherType.Community,
                 status: ServerDefinitionStatus.Draft),
             CreateDefinition(
                 activeGame,
+                owner,
                 PublisherType.Community,
                 ServerDefinitionVisibility.Unlisted),
             CreateDefinition(
                 activeGame,
+                owner,
                 PublisherType.Platform,
                 status: ServerDefinitionStatus.Archived),
-            CreateDefinition(inactiveGame, PublisherType.Platform));
+            CreateDefinition(inactiveGame, owner, PublisherType.Platform));
         database.ServerDefinitionVersions.AddRange(
-            CreatePublishedVersion(publishedPlatformDefinition),
-            CreatePublishedVersion(publishedCommunityDefinition));
+            CreatePublishedVersion(
+                publishedPlatformDefinition,
+                "1.21.1",
+                new DateTimeOffset(2026, 10, 2, 0, 0, 0, TimeSpan.Zero)),
+            CreatePublishedVersion(
+                publishedCommunityDefinition,
+                "1.20.4",
+                new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero)));
         await database.SaveChangesAsync();
 
         var repository = new GameCatalogRepository(database);
         var games = await repository.GetActiveGamesAsync(CancellationToken.None);
 
         var result = Assert.Single(games);
-        Assert.Equal(activeGame.Id, result.Game.Id);
+        Assert.Equal(activeGame.Id, result.Id);
         Assert.Equal(1, result.OfficialDefinitionCount);
         Assert.Equal(1, result.CommunityDefinitionCount);
-        Assert.Null(await repository.GetActiveGameByIdAsync(
+        Assert.Equal(["1.21.1", "1.20.4"], result.Versions);
+        var details = await repository.GetActiveGameDetailsByIdAsync(
+            activeGame.Id,
+            CancellationToken.None);
+        Assert.NotNull(details);
+        Assert.Equal(2, details.ServerDefinitions.Count);
+        Assert.All(
+            details.ServerDefinitions,
+            definition => Assert.Equal(1, definition.PublishedVersionsCount));
+        Assert.Equal(
+            "1.21.1",
+            Assert.Single(details.ServerDefinitions,
+                definition => definition.PublisherType == PublisherType.Platform)
+            .LatestPublishedVersion?.Version);
+        Assert.Null(await repository.GetActiveGameDetailsByIdAsync(
             inactiveGame.Id,
             CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RepositoryReturnsEmptyDefinitionCollectionForGamesWithoutDefinitions()
+    {
+        var options = new DbContextOptionsBuilder<PlayViaDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        await using var database = new PlayViaDbContext(options);
+        var game = CreateGame("empty");
+        database.Games.Add(game);
+        await database.SaveChangesAsync();
+
+        var repository = new GameCatalogRepository(database);
+        var details = await repository.GetActiveGameDetailsByIdAsync(
+            game.Id,
+            CancellationToken.None);
+
+        Assert.NotNull(details);
+        Assert.Empty(details.ServerDefinitions);
+        Assert.Equal(0, details.Game.OfficialDefinitionCount);
+        Assert.Equal(0, details.Game.CommunityDefinitionCount);
     }
 
     [Fact]
@@ -75,8 +167,20 @@ public sealed class GameCatalogTests
         var otherGame = CreateGame("200", "catalog");
         var repository = new FakeGameCatalogRepository(
         [
-            new GameCatalogEntry(igdbGame, 3, 8),
-            new GameCatalogEntry(otherGame, 2, 4)
+            new GameCatalogEntry(
+                igdbGame.Id,
+                igdbGame.ExternalProvider,
+                igdbGame.ExternalGameId,
+                3,
+                8,
+                ["1.21.1"]),
+            new GameCatalogEntry(
+                otherGame.Id,
+                otherGame.ExternalProvider,
+                otherGame.ExternalGameId,
+                2,
+                4,
+                [])
         ]);
         var igdb = new FakeGameProvider(
             "igdb",
@@ -99,14 +203,14 @@ public sealed class GameCatalogTests
 
         Assert.Equal(["100"], Assert.Single(igdb.RequestedIds));
         Assert.Equal(["200"], Assert.Single(catalog.RequestedIds));
-        var mapped = Assert.Single(games, game => game.Id == igdbGame.Id.ToString("D"));
+        var mapped = Assert.Single(games, game => game.Id == igdbGame.Id);
         Assert.Equal("Example Game", mapped.Name);
         Assert.Equal("A game description.", mapped.Description);
         Assert.Equal(5, mapped.Tags.Count);
         Assert.Equal("Adventure", mapped.Genre);
         Assert.Equal(3, mapped.OfficialDefinitionCount);
         Assert.Equal(8, mapped.CommunityDefinitionCount);
-        Assert.Equal("N/A", Assert.Single(mapped.Versions));
+        Assert.Equal("1.21.1", Assert.Single(mapped.Versions));
     }
 
     [Fact]
@@ -115,7 +219,13 @@ public sealed class GameCatalogTests
         var game = CreateGame("missing");
         var repository = new FakeGameCatalogRepository(
         [
-            new GameCatalogEntry(game, 0, 0)
+            new GameCatalogEntry(
+                game.Id,
+                game.ExternalProvider,
+                game.ExternalGameId,
+                0,
+                0,
+                [])
         ]);
         var provider = new FakeGameProvider(
             "igdb",
@@ -132,6 +242,55 @@ public sealed class GameCatalogTests
         Assert.Equal(string.Empty, result.Genre);
     }
 
+    [Fact]
+    public async Task ServiceMapsGameDetailsAndPublishedDefinitionVersions()
+    {
+        var game = CreateGame("100");
+        var catalogGame = new GameCatalogEntry(
+            game.Id,
+            game.ExternalProvider,
+            game.ExternalGameId,
+            1,
+            0,
+            []);
+        var latestVersion = new PublishedVersionCatalogEntry(
+            Guid.NewGuid(),
+            "1.21.1",
+            DateTimeOffset.UtcNow);
+        var catalog = new GameDetailsCatalogEntry(
+            catalogGame,
+            [
+                new ServerDefinitionCatalogEntry(
+                    Guid.NewGuid(),
+                    "Official",
+                    "A server definition.",
+                    "PlayVia",
+                    PublisherType.Platform,
+                    ServerDefinitionStatus.Published,
+                    ServerDefinitionVisibility.Public,
+                    1,
+                    latestVersion)
+            ]);
+        var provider = new FakeGameProvider(
+            "igdb",
+            new Dictionary<string, ExternalGameMetadata>());
+        var service = new GameService(
+            new FakeGameCatalogRepository([catalogGame], catalog),
+            [provider]);
+
+        var result = await service.GetDetailsByIdAsync(
+            game.Id,
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(game.Id, result.Id);
+        Assert.Equal(1, result.OfficialDefinitionCount);
+        var definition = Assert.Single(result.ServerDefinitions);
+        Assert.Equal("PlayVia", definition.Publisher);
+        Assert.Equal(1, definition.PublishedVersionsCount);
+        Assert.Equal("1.21.1", definition.LatestPublishedVersion?.Version);
+    }
+
     private static Game CreateGame(
         string externalGameId,
         string provider = "igdb",
@@ -143,13 +302,23 @@ public sealed class GameCatalogTests
             IsActive = isActive
         };
 
+    private static ApplicationUser CreateUser() =>
+        new()
+        {
+            DisplayName = "Catalog Owner",
+            NormalizedDisplayName = "CATALOG OWNER"
+        };
+
     private static ServerDefinition CreateDefinition(
         Game game,
+        ApplicationUser owner,
         PublisherType publisherType,
         ServerDefinitionVisibility visibility = ServerDefinitionVisibility.Public,
         ServerDefinitionStatus status = ServerDefinitionStatus.Published) =>
         new()
         {
+            OwnerUserId = owner.Id,
+            OwnerUser = owner,
             GameId = game.Id,
             Game = game,
             PublisherType = publisherType,
@@ -158,27 +327,36 @@ public sealed class GameCatalogTests
         };
 
     private static ServerDefinitionVersion CreatePublishedVersion(
-        ServerDefinition definition) =>
+        ServerDefinition definition,
+        string version = "1.0.0",
+        DateTimeOffset? publishedAt = null) =>
         new()
         {
             ServerDefinitionId = definition.Id,
             ServerDefinition = definition,
+            Version = version,
             Status = ServerDefinitionVersionStatus.Published,
             ArtifactId = Guid.NewGuid(),
-            PublishedAt = DateTimeOffset.UtcNow,
+            PublishedAt = publishedAt ?? DateTimeOffset.UtcNow,
             ResolvedManifestJson = """{"ready":true}"""
         };
 
     private sealed class FakeGameCatalogRepository(
-        IReadOnlyList<GameCatalogEntry> games) : IGameCatalogRepository
+        IReadOnlyList<GameCatalogEntry> games,
+        GameDetailsCatalogEntry? details = null) : IGameCatalogRepository
     {
         public Task<IReadOnlyList<GameCatalogEntry>> GetActiveGamesAsync(
             CancellationToken cancellationToken) => Task.FromResult(games);
 
-        public Task<GameCatalogEntry?> GetActiveGameByIdAsync(
+        public Task<GameDetailsCatalogEntry?> GetActiveGameDetailsByIdAsync(
             Guid id,
             CancellationToken cancellationToken) =>
-            Task.FromResult(games.FirstOrDefault(entry => entry.Game.Id == id));
+            Task.FromResult(
+                details?.Game.Id == id
+                    ? details
+                    : games.FirstOrDefault(entry => entry.Id == id) is { } game
+                        ? new GameDetailsCatalogEntry(game, [])
+                        : null);
     }
 
     private sealed class FakeGameProvider(

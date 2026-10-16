@@ -5,4 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type ValidationProblemDetailsErrors = { [key: string]: string[] }
+export interface PublishedVersionSummaryDto {
+  id: string
+  version: string
+  publishedAt: string
+}

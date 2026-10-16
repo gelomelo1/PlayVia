@@ -18,5 +18,7 @@ public sealed class DeploymentTarget : Entity, IOwnedEntity
 
     public string ConfigurationJson { get; set; } = "{}";
 
+    public ApplicationUser OwnerUser { get; set; } = null!;
     public Agent? Agent { get; set; }
+    public ICollection<ServerInstance> ServerInstances { get; set; } = [];
 }

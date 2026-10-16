@@ -1,3 +1,6 @@
 # Entities
 
-Domain entities represent business concepts and carry their identity and rules. For example, `Game` is an entity and derives from the shared `Entity` base class.
+Entities represent persisted domain records and map to database tables. Keep
+only database-mapped entity types here; place domain validation policies in
+`Domain/Validations`. For example, `Game` derives from the shared `Entity` base
+class and is mapped by Infrastructure persistence configuration.

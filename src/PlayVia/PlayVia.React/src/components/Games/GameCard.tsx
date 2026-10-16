@@ -1,35 +1,27 @@
-import type { Game } from '../../api/generated/models'
+import type { GameSummaryDto } from '../../api/generated/models'
 import { useAuthStore } from '../../contexts/auth-store'
-import { useRequireLogin } from '../../hooks/use-require-login'
 import AttributeChip from '../Common/AttributeChip'
 
 interface GameCardProps {
-  game: Game
+  game: GameSummaryDto
+  onCreateServer: (gameId: string) => void
+  onSelectGame: (gameId: string) => void
 }
 
-export default function GameCard({ game }: GameCardProps) {
+export default function GameCard({
+  game,
+  onCreateServer,
+  onSelectGame,
+}: GameCardProps) {
   const user = useAuthStore((state) => state.user)
-  const requireLogin = useRequireLogin()
-
-  const handleCreateServer = (gameId: string) => {
-    if (!requireLogin('/games')) {
-      return
-    }
-    console.log(`Create server for game ID: ${gameId}`)
-  }
-
-  const handleSelectGame = (gameId: string) => {
-    console.log(`Selected game ID: ${gameId}`)
-  }
 
   return (
     <article
       role="link"
       tabIndex={0}
-      onClick={() => handleSelectGame(game.id)}
+      onClick={() => onSelectGame?.(game.id)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ')
-          handleSelectGame(game.id)
+        if (event.key === 'Enter' || event.key === ' ') onSelectGame?.(game.id)
       }}
       className="group flex flex-col bg-card border border-border rounded-lg overflow-hidden hover:border-primary/50 transition-all hover:shadow-xl hover:shadow-primary/10 hover:-translate-y-0.5 cursor-pointer"
     >
@@ -91,7 +83,7 @@ export default function GameCard({ game }: GameCardProps) {
 
         {/* Tags */}
         <div className="flex flex-wrap gap-1">
-          {game.tags.slice(0, 3).map((tag) => (
+          {(game.tags ?? []).slice(0, 3).map((tag) => (
             <span
               key={tag}
               className="text-[10px] px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground border border-border/60"
@@ -116,7 +108,9 @@ export default function GameCard({ game }: GameCardProps) {
               d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
             />
           </svg>
-          <span className="font-mono">{game.versions[0] || 'N/A'}</span>
+          <span className="font-mono">
+            {game.versions[0] || 'No published versions'}
+          </span>
           {game.versions.length > 1 && (
             <span className="text-muted-foreground/60">
               +{game.versions.length - 1} more
@@ -129,7 +123,7 @@ export default function GameCard({ game }: GameCardProps) {
           type="button"
           onClick={(event) => {
             event.stopPropagation()
-            handleCreateServer(game.id)
+            onCreateServer?.(game.id)
           }}
           title={!user ? 'Log in to create a server' : undefined}
           className={`mt-auto w-full rounded-md border py-2 text-sm font-semibold transition-all ${

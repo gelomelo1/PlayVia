@@ -7,7 +7,7 @@ public interface IGameCatalogRepository
     Task<IReadOnlyList<GameCatalogEntry>> GetActiveGamesAsync(
         CancellationToken cancellationToken);
 
-    Task<GameCatalogEntry?> GetActiveGameByIdAsync(
+    Task<GameDetailsCatalogEntry?> GetActiveGameDetailsByIdAsync(
         Guid id,
         CancellationToken cancellationToken);
 }

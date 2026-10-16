@@ -5,7 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export interface Game {
+export interface GameSummaryDto {
   id: string
   name: string
   description: string

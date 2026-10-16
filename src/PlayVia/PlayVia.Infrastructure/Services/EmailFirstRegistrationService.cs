@@ -10,6 +10,7 @@ using Npgsql;
 using PlayVia.Application.Dtos.Authentication;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Entities;
+using PlayVia.Domain.Validations;
 using PlayVia.Infrastructure.Persistence;
 
 namespace PlayVia.Infrastructure.Services;

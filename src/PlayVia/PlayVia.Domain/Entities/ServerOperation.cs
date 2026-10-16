@@ -28,4 +28,5 @@ public sealed class ServerOperation : Entity
     public DateTimeOffset? CompletedAt { get; set; }
 
     public ServerInstance ServerInstance { get; set; } = null!;
+    public ApplicationUser? RequestedByUser { get; set; }
 }

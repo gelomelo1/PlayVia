@@ -40,13 +40,13 @@ public sealed class ServerOperationConfiguration
             .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
         builder.HasOne(x => x.ServerInstance)
-            .WithMany()
+            .WithMany(x => x.Operations)
             .HasForeignKey(x => x.ServerInstanceId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasOne<ApplicationUser>()
-            .WithMany()
+        builder.HasOne(x => x.RequestedByUser)
+            .WithMany(x => x.RequestedOperations)
             .HasForeignKey(x => x.RequestedByUserId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

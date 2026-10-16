@@ -9,9 +9,6 @@ public sealed class ApplicationUserConfiguration
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> builder)
     {
-        builder.Property(x => x.Id)
-            .ValueGeneratedNever();
-
         builder.Property(x => x.DisplayName)
             .HasMaxLength(160)
             .IsRequired();

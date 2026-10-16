@@ -9,9 +9,10 @@ cache is invalidated after successful login/logout. `query-client.ts` defines
 shared TanStack Query defaults. `generated/` contains Orval output and should not
 be edited by hand.
 
-The generated `Game` model and `useGetApiGames` query hook power the public
-game catalog. Game metadata is returned without provider-specific details, and
-the API includes official and community server-definition counts.
+The generated `GameSummaryDto` model and `useGetApiGames` query hook power the
+homepage catalog. `GameDetailsDto` and `useGetApiGamesId` power the
+`GameDetailsPage`, including its public server-definition summaries and
+published-version information.
 
 Run `npm run generate:api` from the React project while the API is running to
 generate API functions and TanStack Query hooks from

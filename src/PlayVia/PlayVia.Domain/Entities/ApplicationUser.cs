@@ -18,4 +18,28 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 
     public DateTimeOffset CreatedAt { get; set; }
         = DateTimeOffset.UtcNow;
+
+    public ICollection<Game> CreatedGames { get; set; } = [];
+    public ICollection<Game> ModifiedGames { get; set; } = [];
+    public ICollection<ServerDefinition> CreatedServerDefinitions { get; set; } = [];
+    public ICollection<ServerDefinition> ModifiedServerDefinitions { get; set; } = [];
+    public ICollection<ServerDefinitionVersion> CreatedServerDefinitionVersions { get; set; } = [];
+    public ICollection<ServerDefinitionVersion> ModifiedServerDefinitionVersions { get; set; } = [];
+    public ICollection<Artifact> CreatedArtifacts { get; set; } = [];
+    public ICollection<Artifact> ModifiedArtifacts { get; set; } = [];
+    public ICollection<DeploymentTarget> CreatedDeploymentTargets { get; set; } = [];
+    public ICollection<DeploymentTarget> ModifiedDeploymentTargets { get; set; } = [];
+    public ICollection<Agent> CreatedAgents { get; set; } = [];
+    public ICollection<Agent> ModifiedAgents { get; set; } = [];
+    public ICollection<ServerInstance> CreatedServerInstances { get; set; } = [];
+    public ICollection<ServerInstance> ModifiedServerInstances { get; set; } = [];
+    public ICollection<ServerOperation> CreatedServerOperations { get; set; } = [];
+    public ICollection<ServerOperation> ModifiedServerOperations { get; set; } = [];
+    public ICollection<Secret> CreatedSecrets { get; set; } = [];
+    public ICollection<Secret> ModifiedSecrets { get; set; } = [];
+    public ICollection<ServerDefinition> OwnedServerDefinitions { get; set; } = [];
+    public ICollection<DeploymentTarget> OwnedDeploymentTargets { get; set; } = [];
+    public ICollection<ServerInstance> OwnedServerInstances { get; set; } = [];
+    public ICollection<Secret> OwnedSecrets { get; set; } = [];
+    public ICollection<ServerOperation> RequestedOperations { get; set; } = [];
 }

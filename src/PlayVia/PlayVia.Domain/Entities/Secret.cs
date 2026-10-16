@@ -13,4 +13,6 @@ public sealed class Secret : Entity, IOwnedEntity
 
     // A kulcs azonosítója, nem maga a titkosítási kulcs.
     public string EncryptionKeyId { get; set; } = string.Empty;
+
+    public ApplicationUser OwnerUser { get; set; } = null!;
 }

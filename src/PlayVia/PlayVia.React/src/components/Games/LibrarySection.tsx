@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useGetApiGames } from '../../api/generated'
+import { useRequireLogin } from '../../hooks/use-require-login'
 import GameCard from './GameCard'
+import { useNavigate } from 'react-router'
 
 const GRID_CLASSES =
   'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4'
 
 export function LibrarySection() {
+  const requireLogin = useRequireLogin()
+  const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [activeGenre, setActiveGenre] = useState('All')
   const [sort, setSort] = useState<'name' | 'definitions'>('name')
@@ -44,6 +48,17 @@ export function LibrarySection() {
             Number(a.communityDefinitionCount)),
     )
   }, [games, search, activeGenre, sort])
+
+  const handleCreateServer = (gameId: string) => {
+    if (!requireLogin('/games')) {
+      return
+    }
+    console.log(`Create server for game ID: ${gameId}`)
+  }
+
+  const handleSelectGame = (gameId: string) => {
+    navigate(`/games/${gameId}`)
+  }
 
   return (
     <>
@@ -199,7 +214,12 @@ export function LibrarySection() {
       ) : filtered.length > 0 ? (
         <div className={GRID_CLASSES}>
           {filtered.map((game) => (
-            <GameCard key={game.id} game={game} />
+            <GameCard
+              key={game.id}
+              game={game}
+              onCreateServer={handleCreateServer}
+              onSelectGame={handleSelectGame}
+            />
           ))}
         </div>
       ) : (

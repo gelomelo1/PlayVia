@@ -14,18 +14,28 @@ public abstract class EntityConfiguration<TEntity>
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .ValueGeneratedNever();
+            .ValueGeneratedOnAdd();
 
         builder.Property(x => x.CreatedAt)
             .HasDefaultValueSql("now()");
+
+        builder.HasOne(x => x.CreatedByUser)
+            .WithMany($"Created{GetPluralEntityName()}")
+            .HasForeignKey(x => x.CreatedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(x => x.ModifiedByUser)
+            .WithMany($"Modified{GetPluralEntityName()}")
+            .HasForeignKey(x => x.UpdatedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         builder.Property(x => x.RowVersion)
             .IsRowVersion();
 
         if (typeof(IOwnedEntity).IsAssignableFrom(typeof(TEntity)))
         {
-            builder.HasOne<ApplicationUser>()
-                .WithMany()
+            builder.HasOne<ApplicationUser>("OwnerUser")
+                .WithMany($"Owned{GetPluralEntityName()}")
                 .HasForeignKey(nameof(IOwnedEntity.OwnerUserId))
                 .OnDelete(DeleteBehavior.Restrict);
         }
@@ -52,4 +62,9 @@ public abstract class EntityConfiguration<TEntity>
 
     protected abstract void ConfigureEntity(
         EntityTypeBuilder<TEntity> builder);
+
+    private static string GetPluralEntityName() =>
+        typeof(TEntity) == typeof(Game)
+            ? "Games"
+            : $"{typeof(TEntity).Name}s";
 }

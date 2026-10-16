@@ -1,11 +1,11 @@
-import type { Game } from '../../api/generated/models'
+import type { GameSummaryDto } from '../../api/generated/models'
 import type { Server } from '../../assets/mock/mockData'
 import ProviderBadge from '../Common/ProviderBadge'
 import StatusBadge from '../Common/StatusBadge'
 
 interface ServerCardProps {
   server: Server
-  game: Game
+  game?: GameSummaryDto
   onSelect: (id: string) => void
   onToggle: (id: string) => void
 }
@@ -27,7 +27,7 @@ export function ServerCard({
     >
       {/* Game art strip */}
       <div className="relative w-full sm:w-28 h-24 sm:h-auto flex-shrink-0 overflow-hidden bg-secondary">
-        {game.coverImage ? (
+        {game?.coverImage ? (
           <img
             src={game.coverImage}
             alt={game.name}
@@ -53,7 +53,8 @@ export function ServerCard({
             {server.name}
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {game.name || 'Game metadata unavailable'} · v{server.version}
+            {game?.name || server.gameId || 'Game metadata unavailable'} · v
+            {server.version}
           </p>
 
           <div className="flex flex-wrap items-center gap-2 mt-2">

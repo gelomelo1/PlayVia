@@ -23,4 +23,5 @@ public sealed class ServerDefinitionVersion : Entity
 
     public ServerDefinition ServerDefinition { get; set; } = null!;
     public Artifact? Artifact { get; set; }
+    public ICollection<ServerInstance> ServerInstances { get; set; } = [];
 }

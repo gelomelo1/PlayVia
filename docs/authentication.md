@@ -100,7 +100,13 @@ Configure email delivery using:
 | `Authentication__EmailConfirmation__FrontendBaseUrl` | Frontend origin, e.g. `https://playvia.example` |
 
 SMTP secrets belong in the deployment secret store, not committed config.
-Production Compose maps the existing SMTP and frontend URL variables.
+Production Compose maps the existing SMTP and frontend URL variables. The
+database migration command also provisions the confirmed `PlayVia` platform
+owner account using this configured sender address. The account has no password
+by default and cannot use the password-reset flow; use its database ID as the
+owner for official server definitions.
+Production defaults to `noreply@playvia.com`, and a configured sender-address
+change is synchronized when the migration command runs.
 
 ## Migration and legacy accounts
 

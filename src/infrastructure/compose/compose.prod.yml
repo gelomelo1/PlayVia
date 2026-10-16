@@ -26,7 +26,7 @@ services:
       Email__Smtp__Port: "${SMTP_PORT:-587}"
       Email__Smtp__Username: "${SMTP_USERNAME:-}"
       Email__Smtp__Password: "${SMTP_PASSWORD:-}"
-      Email__Smtp__FromAddress: "${SMTP_FROM_ADDRESS:-}"
+      Email__Smtp__FromAddress: "${SMTP_FROM_ADDRESS:-noreply@playvia.com}"
       Email__Smtp__FromName: "${SMTP_FROM_NAME:-PlayVia}"
       Email__Smtp__UseSsl: "${SMTP_USE_SSL:-false}"
       Authentication__EmailConfirmation__FrontendBaseUrl: "${PLAYVIA_FRONTEND_BASE_URL:-}"
@@ -52,6 +52,7 @@ services:
     environment:
       <<: *database-environment
       ASPNETCORE_ENVIRONMENT: Production
+      Email__Smtp__FromAddress: "${SMTP_FROM_ADDRESS:-noreply@playvia.com}"
     depends_on:
       database:
         condition: service_healthy

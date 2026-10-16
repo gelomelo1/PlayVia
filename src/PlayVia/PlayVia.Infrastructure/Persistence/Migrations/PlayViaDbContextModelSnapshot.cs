@@ -26,7 +26,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
@@ -155,7 +156,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.Agent", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -204,11 +207,15 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
                     b.HasIndex("DeploymentTargetId")
                         .IsUnique();
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("UpdatedByUserId");
 
                     b.ToTable("Agents");
                 });
@@ -216,7 +223,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.ApplicationUser", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
@@ -306,7 +315,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.Artifact", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -343,11 +354,15 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
                     b.HasIndex("Sha256")
                         .IsUnique();
 
                     b.HasIndex("StorageKey")
                         .IsUnique();
+
+                    b.HasIndex("UpdatedByUserId");
 
                     b.ToTable("Artifacts");
                 });
@@ -355,7 +370,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.DeploymentTarget", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<string>("ConfigurationJson")
                         .IsRequired()
@@ -401,6 +418,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
                     b.HasIndex("OwnerUserId", "Status");
 
                     b.ToTable("DeploymentTargets");
@@ -409,7 +430,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.Game", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -446,6 +469,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
                     b.HasIndex("ExternalProvider", "ExternalGameId")
                         .IsUnique();
 
@@ -456,7 +483,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -507,7 +535,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.Secret", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -548,6 +578,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
                     b.HasIndex("OwnerUserId", "Name")
                         .IsUnique();
 
@@ -557,7 +591,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -617,6 +653,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
                     b.HasIndex("OwnerUserId", "Slug")
                         .IsUnique();
 
@@ -628,7 +668,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<Guid?>("ArtifactId")
                         .HasColumnType("uuid");
@@ -688,6 +730,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ArtifactId");
 
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
                     b.HasIndex("ServerDefinitionId", "Version")
                         .IsUnique();
 
@@ -697,7 +743,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<string>("ConfigurationJson")
                         .IsRequired()
@@ -763,7 +811,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
                     b.HasIndex("ServerDefinitionVersionId");
+
+                    b.HasIndex("UpdatedByUserId");
 
                     b.HasIndex("DeploymentTargetId", "OwnerUserId");
 
@@ -777,7 +829,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerOperation", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
@@ -845,7 +899,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
 
                     b.HasIndex("ServerInstanceId", "CreatedAt");
 
@@ -911,113 +969,331 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Agent", b =>
                 {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedAgents")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PlayVia.Domain.Entities.DeploymentTarget", "DeploymentTarget")
                         .WithOne("Agent")
                         .HasForeignKey("PlayVia.Domain.Entities.Agent", "DeploymentTargetId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedAgents")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
                     b.Navigation("DeploymentTarget");
+
+                    b.Navigation("ModifiedByUser");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.Artifact", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedArtifacts")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedArtifacts")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.DeploymentTarget", b =>
                 {
-                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", null)
-                        .WithMany()
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedDeploymentTargets")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "OwnerUser")
+                        .WithMany("OwnedDeploymentTargets")
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedDeploymentTargets")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("OwnerUser");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.Game", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedGames")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedGames")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Secret", b =>
                 {
-                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", null)
-                        .WithMany()
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedSecrets")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "OwnerUser")
+                        .WithMany("OwnedSecrets")
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedSecrets")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("OwnerUser");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
                 {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerDefinitions")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PlayVia.Domain.Entities.Game", "Game")
-                        .WithMany()
+                        .WithMany("ServerDefinitions")
                         .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", null)
-                        .WithMany()
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "OwnerUser")
+                        .WithMany("OwnedServerDefinitions")
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerDefinitions")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
                     b.Navigation("Game");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("OwnerUser");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
                 {
                     b.HasOne("PlayVia.Domain.Entities.Artifact", "Artifact")
-                        .WithMany()
+                        .WithMany("ServerDefinitionVersions")
                         .HasForeignKey("ArtifactId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerDefinitionVersions")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PlayVia.Domain.Entities.ServerDefinition", "ServerDefinition")
-                        .WithMany()
+                        .WithMany("Versions")
                         .HasForeignKey("ServerDefinitionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerDefinitionVersions")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Artifact");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
 
                     b.Navigation("ServerDefinition");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
                 {
-                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", null)
-                        .WithMany()
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerInstances")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "OwnerUser")
+                        .WithMany("OwnedServerInstances")
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("PlayVia.Domain.Entities.ServerDefinitionVersion", "ServerDefinitionVersion")
-                        .WithMany()
+                        .WithMany("ServerInstances")
                         .HasForeignKey("ServerDefinitionVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerInstances")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PlayVia.Domain.Entities.DeploymentTarget", "DeploymentTarget")
-                        .WithMany()
+                        .WithMany("ServerInstances")
                         .HasForeignKey("DeploymentTargetId", "OwnerUserId")
                         .HasPrincipalKey("Id", "OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.Navigation("CreatedByUser");
+
                     b.Navigation("DeploymentTarget");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("OwnerUser");
 
                     b.Navigation("ServerDefinitionVersion");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerOperation", b =>
                 {
-                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", null)
-                        .WithMany()
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerOperations")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "RequestedByUser")
+                        .WithMany("RequestedOperations")
                         .HasForeignKey("RequestedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("PlayVia.Domain.Entities.ServerInstance", "ServerInstance")
-                        .WithMany()
+                        .WithMany("Operations")
                         .HasForeignKey("ServerInstanceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerOperations")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("RequestedByUser");
+
                     b.Navigation("ServerInstance");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ApplicationUser", b =>
+                {
+                    b.Navigation("CreatedAgents");
+
+                    b.Navigation("CreatedArtifacts");
+
+                    b.Navigation("CreatedDeploymentTargets");
+
+                    b.Navigation("CreatedGames");
+
+                    b.Navigation("CreatedSecrets");
+
+                    b.Navigation("CreatedServerDefinitionVersions");
+
+                    b.Navigation("CreatedServerDefinitions");
+
+                    b.Navigation("CreatedServerInstances");
+
+                    b.Navigation("CreatedServerOperations");
+
+                    b.Navigation("ModifiedAgents");
+
+                    b.Navigation("ModifiedArtifacts");
+
+                    b.Navigation("ModifiedDeploymentTargets");
+
+                    b.Navigation("ModifiedGames");
+
+                    b.Navigation("ModifiedSecrets");
+
+                    b.Navigation("ModifiedServerDefinitionVersions");
+
+                    b.Navigation("ModifiedServerDefinitions");
+
+                    b.Navigation("ModifiedServerInstances");
+
+                    b.Navigation("ModifiedServerOperations");
+
+                    b.Navigation("OwnedDeploymentTargets");
+
+                    b.Navigation("OwnedSecrets");
+
+                    b.Navigation("OwnedServerDefinitions");
+
+                    b.Navigation("OwnedServerInstances");
+
+                    b.Navigation("RequestedOperations");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.Artifact", b =>
+                {
+                    b.Navigation("ServerDefinitionVersions");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.DeploymentTarget", b =>
                 {
                     b.Navigation("Agent");
+
+                    b.Navigation("ServerInstances");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.Game", b =>
+                {
+                    b.Navigation("ServerDefinitions");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
+                {
+                    b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
+                {
+                    b.Navigation("ServerInstances");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
+                {
+                    b.Navigation("Operations");
                 });
 #pragma warning restore 612, 618
         }

@@ -36,7 +36,7 @@ public sealed class ServerDefinitionConfiguration
         });
 
         builder.HasOne(x => x.Game)
-            .WithMany()
+            .WithMany(x => x.ServerDefinitions)
             .HasForeignKey(x => x.GameId)
             .OnDelete(DeleteBehavior.Restrict);
     }

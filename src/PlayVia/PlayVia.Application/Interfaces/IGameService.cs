@@ -4,7 +4,10 @@ namespace PlayVia.Application.Interfaces;
 
 public interface IGameService
 {
-    Task<IReadOnlyList<GameDto>> GetAllAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<GameSummaryDto>> GetAllAsync(
+        CancellationToken cancellationToken);
 
-    Task<GameDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    Task<GameDetailsDto?> GetDetailsByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken);
 }

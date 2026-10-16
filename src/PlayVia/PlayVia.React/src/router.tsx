@@ -32,6 +32,13 @@ export const router = createBrowserRouter([
           }),
       },
       {
+        path: '/games/:gameId',
+        lazy: () =>
+          import('./pages/GameDetailsPage').then((module) => ({
+            Component: module.GameDetailsPage,
+          })),
+      },
+      {
         path: '/login',
         lazy: () =>
           import('./pages/LoginPage').then((module) => ({

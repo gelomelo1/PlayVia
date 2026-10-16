@@ -30,12 +30,12 @@ public sealed class ServerInstanceConfiguration
         });
 
         builder.HasOne(x => x.ServerDefinitionVersion)
-            .WithMany()
+            .WithMany(x => x.ServerInstances)
             .HasForeignKey(x => x.ServerDefinitionVersionId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(x => x.DeploymentTarget)
-            .WithMany()
+            .WithMany(x => x.ServerInstances)
             .HasForeignKey(x => new
             {
                 x.DeploymentTargetId,

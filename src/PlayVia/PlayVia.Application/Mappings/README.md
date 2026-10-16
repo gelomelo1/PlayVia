@@ -1,3 +1,5 @@
 # Mappings
 
-Mappings convert between domain models and application DTOs. For example, a game-to-summary mapping can populate a `GameSummaryDto` from a `Game`.
+Mappings convert application data into use-case DTOs. Use Mapster configuration
+here to compose catalog results and external metadata into game response DTOs,
+including nested server-definition and published-version summaries.

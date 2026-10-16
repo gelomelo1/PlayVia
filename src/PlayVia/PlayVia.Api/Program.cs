@@ -7,6 +7,9 @@ using PlayVia.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Net;
 using System.Threading.RateLimiting;
 using PlayVia.Infrastructure.Authentication;
@@ -17,6 +20,8 @@ using PlayVia.Application.Interfaces;
 using PlayVia.Application.Services;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using PlayVia.Domain.Entities;
+using PlayVia.Infrastructure.Services;
 
 var migrateDatabase = args.Contains("--migrate", StringComparer.Ordinal);
 var builder = WebApplication.CreateBuilder(args.Where(arg => arg != "--migrate").ToArray());
@@ -24,39 +29,43 @@ var cookieSecurePolicy = builder.Environment.IsDevelopment()
     ? CookieSecurePolicy.SameAsRequest
     : CookieSecurePolicy.Always;
 
-builder.Services.AddControllersWithViews(options =>
-{
-    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
-});
+builder.Services
+    .AddControllersWithViews(options =>
+    {
+        options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+    })
+    .AddJsonOptions(options =>
+        options.JsonSerializerOptions.Converters.Add(
+            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(
+        new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
-{
-    options.CustomSchemaIds(type =>
-        type == typeof(GameDto) ? "Game" : type.Name);
-});
+builder.Services.AddSwaggerGen();
 builder.Services.AddOpenApi(options =>
 {
-    options.CreateSchemaReferenceId = typeInfo =>
-        typeInfo.Type == typeof(GameDto)
-            ? "Game"
-            : OpenApiOptions.CreateDefaultSchemaReferenceId(typeInfo);
     options.AddSchemaTransformer((schema, context, _) =>
     {
-        if (context.JsonTypeInfo.Type == typeof(GameDto))
+        if (context.JsonTypeInfo.Type != typeof(GameSummaryDto) &&
+            context.JsonTypeInfo.Type != typeof(GameDetailsDto) &&
+            context.JsonTypeInfo.Type != typeof(ServerDefinitionSummaryDto))
         {
-            foreach (var propertyName in new[]
-                     {
-                         "officialDefinitionCount",
-                         "communityDefinitionCount"
-                     })
+            return Task.CompletedTask;
+        }
+
+        foreach (var propertyName in new[]
+                 {
+                     "officialDefinitionCount",
+                     "communityDefinitionCount",
+                     "publishedVersionsCount"
+                 })
+        {
+            if (schema.Properties?.TryGetValue(propertyName, out var property) == true &&
+                property is OpenApiSchema mutableProperty)
             {
-                if (schema.Properties?.TryGetValue(propertyName, out var property) == true &&
-                    property is OpenApiSchema mutableProperty)
-                {
-                    mutableProperty.Type = JsonSchemaType.Integer;
-                    mutableProperty.Format = "int32";
-                    mutableProperty.Pattern = null;
-                }
+                mutableProperty.Type = JsonSchemaType.Integer;
+                mutableProperty.Format = "int32";
+                mutableProperty.Pattern = null;
             }
         }
 
@@ -150,6 +159,15 @@ if (migrateDatabase)
     await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
     await database.Database.MigrateAsync();
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+    await PlatformUserProvisioner.EnsureExistsAsync(
+        userManager,
+        app.Configuration["Email:Smtp:FromAddress"]);
+    if (app.Environment.IsDevelopment())
+    {
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(database);
+    }
+
     return;
 }
 

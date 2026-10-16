@@ -53,7 +53,10 @@ public sealed class IdentityAuthService(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var user = await userManager.FindByEmailAsync(email);
-        if (user is null || !user.EmailConfirmed || string.IsNullOrWhiteSpace(user.Email))
+        if (user is null
+            || user.Id == PlatformUserProvisioner.UserId
+            || !user.EmailConfirmed
+            || string.IsNullOrWhiteSpace(user.Email))
         {
             return;
         }
@@ -81,7 +84,9 @@ public sealed class IdentityAuthService(
         }
 
         var user = await userManager.FindByIdAsync(request.UserId.ToString());
-        if (user is null || !user.EmailConfirmed)
+        if (user is null
+            || user.Id == PlatformUserProvisioner.UserId
+            || !user.EmailConfirmed)
         {
             return false;
         }

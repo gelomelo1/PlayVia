@@ -27,8 +27,10 @@ public sealed class ServerInstance : Entity, IOwnedEntity, ISoftDeletable
 
     public DateTimeOffset? DeletedAt { get; set; }
 
+    public ApplicationUser OwnerUser { get; set; } = null!;
     public ServerDefinitionVersion ServerDefinitionVersion { get; set; }
         = null!;
 
     public DeploymentTarget DeploymentTarget { get; set; } = null!;
+    public ICollection<ServerOperation> Operations { get; set; } = [];
 }

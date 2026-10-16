@@ -1,8 +1,7 @@
 namespace PlayVia.Application.Dtos.Games;
 
-/// <summary>Represents a game available in the public game catalog.</summary>
-public sealed record GameDto(
-    string Id,
+public sealed record GameSummaryDto(
+    Guid Id,
     string Name,
     string Description,
     IReadOnlyList<string> Tags,

@@ -8,6 +8,7 @@ public sealed record GameSummaryDto(
     string CoverImage,
     string BannerImage,
     IReadOnlyList<string> Versions,
+    IReadOnlyList<string> SupportedGameVersions,
     string Genre,
     int OfficialDefinitionCount,
     int CommunityDefinitionCount);

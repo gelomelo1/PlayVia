@@ -50,6 +50,20 @@ public sealed class GameCatalogTests
             .FindEntityType(typeof(ServerDefinition))!;
         Assert.NotNull(
             definitionType.FindNavigation(nameof(ServerDefinition.Versions)));
+        var versionType = database.Model
+            .FindEntityType(typeof(ServerDefinitionVersion))!;
+        var versionTags = versionType.FindProperty(
+            nameof(ServerDefinitionVersion.Tags))!;
+        Assert.Equal(
+            "text[]",
+            versionTags.FindAnnotation("Relational:ColumnType")?.Value);
+        Assert.Equal(
+            "ARRAY[]::text[]",
+            versionTags.FindAnnotation("Relational:DefaultValueSql")?.Value);
+        Assert.Equal(
+            "text",
+            versionType.FindProperty(nameof(ServerDefinitionVersion.ChangeNotes))!
+                .FindAnnotation("Relational:ColumnType")?.Value);
     }
 
     [Fact]
@@ -76,15 +90,16 @@ public sealed class GameCatalogTests
             PublisherType.Community);
         database.Users.Add(owner);
         database.Games.AddRange(activeGame, inactiveGame);
+        var privateDefinition = CreateDefinition(
+            activeGame,
+            owner,
+            PublisherType.Platform,
+            ServerDefinitionVisibility.Private);
         database.ServerDefinitions.AddRange(
             publishedPlatformDefinition,
             publishedCommunityDefinition,
             publishedDefinitionWithoutVersion,
-            CreateDefinition(
-                activeGame,
-                owner,
-                PublisherType.Platform,
-                ServerDefinitionVisibility.Private),
+            privateDefinition,
             CreateDefinition(
                 activeGame,
                 owner,
@@ -105,11 +120,22 @@ public sealed class GameCatalogTests
             CreatePublishedVersion(
                 publishedPlatformDefinition,
                 "1.21.1",
-                new DateTimeOffset(2026, 10, 2, 0, 0, 0, TimeSpan.Zero)),
+                new DateTimeOffset(2026, 10, 2, 0, 0, 0, TimeSpan.Zero),
+                " 1.21.4 ",
+                "Java",
+                "v1.20.1",
+                "1.21.4"),
             CreatePublishedVersion(
                 publishedCommunityDefinition,
                 "1.20.4",
-                new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero)));
+                new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero),
+                "1.20.4",
+                "Survival"),
+            CreatePublishedVersion(
+                privateDefinition,
+                "9.9.9",
+                new DateTimeOffset(2026, 10, 3, 0, 0, 0, TimeSpan.Zero),
+                "9.9.9"));
         await database.SaveChangesAsync();
 
         var repository = new GameCatalogRepository(database);
@@ -120,6 +146,9 @@ public sealed class GameCatalogTests
         Assert.Equal(1, result.OfficialDefinitionCount);
         Assert.Equal(1, result.CommunityDefinitionCount);
         Assert.Equal(["1.21.1", "1.20.4"], result.Versions);
+        Assert.Equal(
+            ["1.20.1", "1.20.4", "1.21.4"],
+            result.SupportedGameVersions);
         var details = await repository.GetActiveGameDetailsByIdAsync(
             activeGame.Id,
             CancellationToken.None);
@@ -133,6 +162,27 @@ public sealed class GameCatalogTests
             Assert.Single(details.ServerDefinitions,
                 definition => definition.PublisherType == PublisherType.Platform)
             .LatestPublishedVersion?.Version);
+        Assert.Equal(
+            ["1.20.1", "1.20.4", "1.21.4"],
+            details.Game.SupportedGameVersions);
+        Assert.Equal(
+            ["1.20.1", "1.21.4"],
+            Assert.Single(
+                details.ServerDefinitions,
+                definition => definition.PublisherType == PublisherType.Platform)
+                .SupportedGameVersions);
+        Assert.Equal(
+            ["Java"],
+            Assert.Single(
+                details.ServerDefinitions,
+                definition => definition.PublisherType == PublisherType.Platform)
+                .Tags);
+        Assert.Equal(
+            ["Survival"],
+            Assert.Single(
+                details.ServerDefinitions,
+                definition => definition.PublisherType == PublisherType.Community)
+                .Tags);
         Assert.Null(await repository.GetActiveGameDetailsByIdAsync(
             inactiveGame.Id,
             CancellationToken.None));
@@ -173,13 +223,15 @@ public sealed class GameCatalogTests
                 igdbGame.ExternalGameId,
                 3,
                 8,
-                ["1.21.1"]),
+                ["1.21.1"],
+                ["1.21.4", "1.20.1"]),
             new GameCatalogEntry(
                 otherGame.Id,
                 otherGame.ExternalProvider,
                 otherGame.ExternalGameId,
                 2,
                 4,
+                [],
                 [])
         ]);
         var igdb = new FakeGameProvider(
@@ -211,6 +263,7 @@ public sealed class GameCatalogTests
         Assert.Equal(3, mapped.OfficialDefinitionCount);
         Assert.Equal(8, mapped.CommunityDefinitionCount);
         Assert.Equal("1.21.1", Assert.Single(mapped.Versions));
+        Assert.Equal(["1.21.4", "1.20.1"], mapped.SupportedGameVersions);
     }
 
     [Fact]
@@ -225,6 +278,7 @@ public sealed class GameCatalogTests
                 game.ExternalGameId,
                 0,
                 0,
+                [],
                 [])
         ]);
         var provider = new FakeGameProvider(
@@ -252,7 +306,8 @@ public sealed class GameCatalogTests
             game.ExternalGameId,
             1,
             0,
-            []);
+            [],
+            ["1.20.4"]);
         var latestVersion = new PublishedVersionCatalogEntry(
             Guid.NewGuid(),
             "1.21.1",
@@ -269,6 +324,8 @@ public sealed class GameCatalogTests
                     ServerDefinitionStatus.Published,
                     ServerDefinitionVisibility.Public,
                     1,
+                    ["1.20.4"],
+                    ["Fabric"],
                     latestVersion)
             ]);
         var provider = new FakeGameProvider(
@@ -288,6 +345,8 @@ public sealed class GameCatalogTests
         var definition = Assert.Single(result.ServerDefinitions);
         Assert.Equal("PlayVia", definition.Publisher);
         Assert.Equal(1, definition.PublishedVersionsCount);
+        Assert.Equal(["1.20.4"], definition.SupportedGameVersions);
+        Assert.Equal(["Fabric"], definition.Tags);
         Assert.Equal("1.21.1", definition.LatestPublishedVersion?.Version);
     }
 
@@ -329,7 +388,8 @@ public sealed class GameCatalogTests
     private static ServerDefinitionVersion CreatePublishedVersion(
         ServerDefinition definition,
         string version = "1.0.0",
-        DateTimeOffset? publishedAt = null) =>
+        DateTimeOffset? publishedAt = null,
+        params string[] tags) =>
         new()
         {
             ServerDefinitionId = definition.Id,
@@ -338,7 +398,8 @@ public sealed class GameCatalogTests
             Status = ServerDefinitionVersionStatus.Published,
             ArtifactId = Guid.NewGuid(),
             PublishedAt = publishedAt ?? DateTimeOffset.UtcNow,
-            ResolvedManifestJson = """{"ready":true}"""
+            ResolvedManifestJson = """{"ready":true}""",
+            Tags = tags.ToList()
         };
 
     private sealed class FakeGameCatalogRepository(

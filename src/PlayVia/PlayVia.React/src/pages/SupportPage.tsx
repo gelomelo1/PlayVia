@@ -51,7 +51,7 @@ export function SupportPage() {
     if (!requireLogin('/support')) {
       return
     }
-    console.log('Create Server clicked')
+    navigate('/games')
   }
 
   const handleGames = () => {

@@ -1,4 +1,6 @@
 @PlayVia_Api_HostAddress = http://localhost:8080
+@gameId = replace-with-game-id
+@serverDefinitionId = replace-with-server-definition-id
 @csrfToken = replace-with-token-from-csrf-response
 @registrationId = replace-with-registration-id-from-email-link
 @verificationToken = replace-with-token-from-email-link
@@ -21,6 +23,16 @@ Accept: application/json
 ###
 
 GET {{PlayVia_Api_HostAddress}}/api/games/00000000-0000-0000-0000-000000000000
+Accept: application/json
+
+###
+
+GET {{PlayVia_Api_HostAddress}}/api/games/{{gameId}}/server-definitions/{{serverDefinitionId}}
+Accept: application/json
+
+###
+
+GET {{PlayVia_Api_HostAddress}}/api/games/{{gameId}}/server-definitions/00000000-0000-0000-0000-000000000000
 Accept: application/json
 
 ###

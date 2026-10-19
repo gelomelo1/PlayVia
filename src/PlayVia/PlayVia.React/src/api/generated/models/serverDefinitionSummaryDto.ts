@@ -18,5 +18,7 @@ export interface ServerDefinitionSummaryDto {
   status: ServerDefinitionStatus
   visibility: ServerDefinitionVisibility
   publishedVersionsCount: number
+  supportedGameVersions: string[]
+  tags: string[]
   latestPublishedVersion: null | PublishedVersionSummaryDto
 }

@@ -3,6 +3,7 @@ using PlayVia.Application.Dtos.Games;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Entities;
 using PlayVia.Domain.Enums;
+using PlayVia.Domain.Validations;
 using PlayVia.Infrastructure.Persistence;
 
 namespace PlayVia.Infrastructure.Games;
@@ -36,17 +37,9 @@ public sealed class GameCatalogRepository(
             {
                 definition.GameId,
                 version.Version,
-                PublishedAt = version.PublishedAt!.Value
+                PublishedAt = version.PublishedAt!.Value,
+                version.Tags
             })
-            .GroupBy(version => new { version.GameId, version.Version })
-            .Select(group => new
-            {
-                group.Key.GameId,
-                group.Key.Version,
-                PublishedAt = group.Max(version => version.PublishedAt)
-            })
-            .OrderByDescending(version => version.PublishedAt)
-            .ThenBy(version => version.Version)
             .ToListAsync(cancellationToken);
 
         var versionsByGame = publishedVersions
@@ -54,12 +47,29 @@ public sealed class GameCatalogRepository(
             .ToDictionary(
                 group => group.Key,
                 group => (IReadOnlyList<string>)group
+                    .GroupBy(version => version.Version)
+                    .Select(versionGroup => new
+                    {
+                        Version = versionGroup.Key,
+                        PublishedAt = versionGroup.Max(version => version.PublishedAt)
+                    })
+                    .OrderByDescending(version => version.PublishedAt)
+                    .ThenBy(version => version.Version)
                     .Select(version => version.Version)
                     .ToArray());
+        var supportedGameVersionsByGame = publishedVersions
+            .GroupBy(version => version.GameId)
+            .ToDictionary(
+                group => group.Key,
+                group => GameVersionTagPolicy.ExtractGameVersions(
+                    group.SelectMany(version => version.Tags)));
 
         return games.Select(game => game with
         {
-            Versions = versionsByGame.GetValueOrDefault(game.Id, [])
+            Versions = versionsByGame.GetValueOrDefault(game.Id, []),
+            SupportedGameVersions = supportedGameVersionsByGame.GetValueOrDefault(
+                game.Id,
+                [])
         }).ToArray();
     }
 
@@ -121,19 +131,23 @@ public sealed class GameCatalogRepository(
                     new PublishedVersionCatalogEntry(
                         version.Id,
                         version.Version,
-                        version.PublishedAt!.Value)))
+                        version.PublishedAt!.Value),
+                    version.Tags))
                 .ToListAsync(cancellationToken);
         var versionsByDefinition = versions
             .GroupBy(version => version.ServerDefinitionId)
             .ToDictionary(
                 group => group.Key,
-                group => group.Select(version => version.Entry).ToArray());
+                group => group.ToArray());
 
         var catalogDefinitions = definitions.Select(definition =>
         {
-            var publishedVersions = versionsByDefinition.GetValueOrDefault(
+            var publishedVersionRows = versionsByDefinition.GetValueOrDefault(
                 definition.Id,
                 []);
+            var publishedVersions = publishedVersionRows
+                .Select(version => version.Entry)
+                .ToArray();
             return new ServerDefinitionCatalogEntry(
                 definition.Id,
                 definition.Name,
@@ -143,15 +157,25 @@ public sealed class GameCatalogRepository(
                 definition.Status,
                 definition.Visibility,
                 publishedVersions.Length,
+                GameVersionTagPolicy.ExtractGameVersions(
+                    publishedVersionRows.SelectMany(version => version.Tags)),
+                GameVersionTagPolicy.ExtractOtherTags(
+                    publishedVersionRows.SelectMany(version => version.Tags)),
                 publishedVersions[0]);
         }).ToArray();
 
-        return new GameDetailsCatalogEntry(game, catalogDefinitions);
+        var supportedGameVersions = GameVersionTagPolicy.ExtractGameVersions(
+            catalogDefinitions.SelectMany(
+                definition => definition.SupportedGameVersions));
+        return new GameDetailsCatalogEntry(
+            game with { SupportedGameVersions = supportedGameVersions },
+            catalogDefinitions);
     }
 
     private sealed record PublishedVersionRow(
         Guid ServerDefinitionId,
-        PublishedVersionCatalogEntry Entry);
+        PublishedVersionCatalogEntry Entry,
+        IReadOnlyList<string> Tags);
 
     private IQueryable<GameCatalogEntry> CreateActiveGamesQuery(Guid? id = null)
     {
@@ -186,6 +210,7 @@ public sealed class GameCatalogRepository(
                 publicDefinitions.Count(definition =>
                     definition.GameId == game.Id &&
                     definition.PublisherType == PublisherType.Community),
+                Array.Empty<string>(),
                 Array.Empty<string>()));
     }
 }

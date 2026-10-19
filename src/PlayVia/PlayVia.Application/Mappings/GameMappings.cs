@@ -45,6 +45,9 @@ public static class GameMappings
                     : source.Metadata.BannerImage ?? string.Empty)
             .Map(destination => destination.Versions, source => source.Game.Versions)
             .Map(
+                destination => destination.SupportedGameVersions,
+                source => source.Game.SupportedGameVersions)
+            .Map(
                 destination => destination.Genre,
                 source => source.Metadata == null
                     ? string.Empty
@@ -80,6 +83,9 @@ public static class GameMappings
                 source => source.Metadata == null
                     ? string.Empty
                     : source.Metadata.Genre ?? string.Empty)
+            .Map(
+                destination => destination.SupportedGameVersions,
+                source => source.Game.Game.SupportedGameVersions)
             .Map(
                 destination => destination.OfficialDefinitionCount,
                 source => source.Game.Game.OfficialDefinitionCount)

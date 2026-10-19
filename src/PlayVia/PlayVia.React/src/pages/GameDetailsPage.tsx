@@ -5,10 +5,8 @@ import Breadcrumbs from '../components/Common/Breadcrumbs'
 import { DeploymentTemplatesSection } from '../components/GameDetails/DeploymentTemplatesSection'
 import { GameDescriptionSection } from '../components/GameDetails/GameDescriptionSection'
 import { GameDetailsSkeleton } from '../components/GameDetails/GameDetailsSkeleton'
-import { GameDetailsMessage } from '../components/GameDetails/GameDetailsMessage'
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { UUID_PATTERN } from '../constants/guid-regex'
+import { NotFoundMessage } from '../components/Common/NotFoundMessage'
 
 export function GameDetailsPage() {
   const { gameId } = useParams<{ gameId: string }>()
@@ -29,7 +27,7 @@ export function GameDetailsPage() {
 
   if (!validGameId) {
     return (
-      <GameDetailsMessage
+      <NotFoundMessage
         title="Game not found"
         message="The game address is invalid."
         onBack={handleNavigateToGames}
@@ -44,7 +42,7 @@ export function GameDetailsPage() {
   if (isError) {
     if (isAxiosError(error) && error.response?.status === 404) {
       return (
-        <GameDetailsMessage
+        <NotFoundMessage
           title="Game not found"
           message="This game is unavailable or is no longer in the active catalog."
           onBack={handleNavigateToGames}
@@ -53,7 +51,7 @@ export function GameDetailsPage() {
     }
 
     return (
-      <GameDetailsMessage
+      <NotFoundMessage
         title="Unable to load game"
         message="There was a problem retrieving this game's details."
         onBack={handleNavigateToGames}
@@ -65,7 +63,7 @@ export function GameDetailsPage() {
 
   if (!game) {
     return (
-      <GameDetailsMessage
+      <NotFoundMessage
         title="Game not found"
         message="This game is unavailable or is no longer in the active catalog."
         onBack={handleNavigateToGames}

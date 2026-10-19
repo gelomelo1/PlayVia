@@ -1,13 +1,30 @@
+import { useLocation, useNavigate } from 'react-router'
 import type { GameDetailsDto } from '../../api/generated/models'
+import { useAuthStore } from '../../contexts/auth-store'
+import { useRequireLogin } from '../../hooks/use-require-login'
 
 interface GameDescriptionSectionProps {
   game: GameDetailsDto
 }
 
 export function GameDescriptionSection({ game }: GameDescriptionSectionProps) {
+  const { user } = useAuthStore()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const requireLogin = useRequireLogin()
+
   const handleCreateServer = (gameId: string) => {
-    // Implement the logic to create a server for the game with the given gameId
-    console.log(`Creating server for game with ID: ${gameId}`)
+    if (!requireLogin(location.pathname)) {
+      return
+    }
+
+    const definitions = document.getElementById('server-definitions')
+    if (definitions) {
+      definitions.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+
+    navigate(`/games/${gameId}#server-definitions`)
   }
 
   return (
@@ -70,7 +87,13 @@ export function GameDescriptionSection({ game }: GameDescriptionSectionProps) {
         </div>
         <button
           onClick={() => handleCreateServer(game.id)}
-          className="flex-shrink-0 px-5 py-2.5 rounded-md bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 shadow-lg shadow-primary/25"
+          title={!user ? 'Log in to create a server' : undefined}
+          className={`flex-shrink-0 px-5 py-2.5 rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition-colors shadow-primary/25
+            ${
+              user
+                ? 'bg-primary text-primary-foreground shadow-primary/20 hover:bg-primary/90'
+                : 'border border-primary/25 bg-primary/10 text-primary/80 shadow-transparent hover:bg-primary/20'
+            }`}
         >
           Create a Server
         </button>

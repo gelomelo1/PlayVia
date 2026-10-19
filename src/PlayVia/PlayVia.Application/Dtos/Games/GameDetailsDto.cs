@@ -10,6 +10,7 @@ public sealed record GameDetailsDto(
     string CoverImage,
     string BannerImage,
     string Genre,
+    IReadOnlyList<string> SupportedGameVersions,
     int OfficialDefinitionCount,
     int CommunityDefinitionCount,
     IReadOnlyList<ServerDefinitionSummaryDto> ServerDefinitions);
@@ -23,6 +24,8 @@ public sealed record ServerDefinitionSummaryDto(
     ServerDefinitionStatus Status,
     ServerDefinitionVisibility Visibility,
     int PublishedVersionsCount,
+    IReadOnlyList<string> SupportedGameVersions,
+    IReadOnlyList<string> Tags,
     PublishedVersionSummaryDto? LatestPublishedVersion);
 
 public sealed record PublishedVersionSummaryDto(

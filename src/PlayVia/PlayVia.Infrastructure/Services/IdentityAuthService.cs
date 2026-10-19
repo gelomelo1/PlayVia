@@ -3,6 +3,7 @@ using Hangfire;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
 using PlayVia.Application.Dtos.Authentication;
 using PlayVia.Application.Interfaces;
 using PlayVia.Infrastructure.Authentication;
@@ -14,7 +15,8 @@ public sealed class IdentityAuthService(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
     IBackgroundJobClient backgroundJobClient,
-    IDataProtectionProvider dataProtectionProvider) : IAuthService
+    IDataProtectionProvider dataProtectionProvider,
+    ILogger<IdentityAuthService> logger) : IAuthService
 {
     private readonly IDataProtector resetTokenProtector =
         dataProtectionProvider.CreateProtector("PlayVia.PasswordResetEmailToken.v1");
@@ -92,7 +94,31 @@ public sealed class IdentityAuthService(
         }
 
         var result = await userManager.ResetPasswordAsync(user, token, request.Password);
-        return result.Succeeded;
+        if (!result.Succeeded)
+        {
+            return false;
+        }
+
+        try
+        {
+            var jobId = backgroundJobClient.Enqueue<IPasswordChangedEmailJob>(
+                job => job.SendAsync(user.Id, CancellationToken.None));
+            if (string.IsNullOrWhiteSpace(jobId))
+            {
+                logger.LogError(
+                    "Password changed for user {UserId}, but the security notification was not queued.",
+                    user.Id);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Password changed for user {UserId}, but the security notification could not be queued.",
+                user.Id);
+        }
+
+        return true;
     }
 
     public async Task SignOutAsync()

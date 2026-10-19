@@ -27,6 +27,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Authentication\Templates\RegistrationVerification.sbn" />
     <EmbeddedResource Include="Authentication\Templates\PasswordReset.sbn" />
+    <EmbeddedResource Include="Authentication\Templates\PasswordChanged.sbn" />
   </ItemGroup>
 
 </Project>

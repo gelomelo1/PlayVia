@@ -15,7 +15,12 @@ public sealed class ServerDefinitionVersionConfiguration
             .IsRequired();
 
         builder.Property(x => x.ChangeNotes)
-            .HasMaxLength(10000)
+            .HasColumnType("text")
+            .IsRequired();
+
+        builder.Property(x => x.Tags)
+            .HasColumnType("text[]")
+            .HasDefaultValueSql("ARRAY[]::text[]")
             .IsRequired();
 
         builder.HasIndex(x => new

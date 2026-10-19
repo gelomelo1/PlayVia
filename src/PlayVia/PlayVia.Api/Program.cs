@@ -148,6 +148,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IGameService, GameService>();
+builder.Services.AddScoped<IServerDefinitionService, ServerDefinitionService>();
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<PlayViaDbContext>("postgresql", tags: ["ready"]);
 

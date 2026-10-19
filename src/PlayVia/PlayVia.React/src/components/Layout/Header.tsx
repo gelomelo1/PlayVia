@@ -51,7 +51,7 @@ export function Header() {
     if (!requireLogin(location.pathname)) {
       return
     }
-    console.log('Create Server clicked')
+    navigate('/games')
   }
 
   const handleLogout = async () => {

@@ -1,4 +1,4 @@
-export function GameDetailsMessage({
+export function NotFoundMessage({
   title,
   message,
   onBack,
@@ -37,7 +37,7 @@ export function GameDetailsMessage({
             onClick={onBack}
             className="rounded-md border border-border bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground hover:text-foreground"
           >
-            Back to Games
+            Go back
           </button>
         </div>
       </div>

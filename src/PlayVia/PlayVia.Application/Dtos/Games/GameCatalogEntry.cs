@@ -8,7 +8,8 @@ public sealed record GameCatalogEntry(
     string ExternalGameId,
     int OfficialDefinitionCount,
     int CommunityDefinitionCount,
-    IReadOnlyList<string> Versions);
+    IReadOnlyList<string> Versions,
+    IReadOnlyList<string> SupportedGameVersions);
 
 public sealed record GameDetailsCatalogEntry(
     GameCatalogEntry Game,
@@ -23,6 +24,8 @@ public sealed record ServerDefinitionCatalogEntry(
     ServerDefinitionStatus Status,
     ServerDefinitionVisibility Visibility,
     int PublishedVersionsCount,
+    IReadOnlyList<string> SupportedGameVersions,
+    IReadOnlyList<string> Tags,
     PublishedVersionCatalogEntry? LatestPublishedVersion);
 
 public sealed record PublishedVersionCatalogEntry(

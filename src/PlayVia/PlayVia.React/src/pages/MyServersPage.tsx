@@ -1,13 +1,15 @@
+import { useNavigate } from 'react-router'
 import { useGetApiGames } from '../api/generated'
 import { SERVERS } from '../assets/mock/mockData'
 import { ServerCard } from '../components/MyServers/ServerCard'
 
 export function MyServersPage() {
+  const navigate = useNavigate()
   const { data: games = [] } = useGetApiGames()
   const running = SERVERS.filter((s) => s.status === 'running').length
 
   const handleCreateServer = () => {
-    console.log('Create server')
+    navigate('/games')
   }
 
   const handleSelectServer = (id: string) => {

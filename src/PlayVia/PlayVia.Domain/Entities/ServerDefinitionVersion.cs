@@ -9,6 +9,7 @@ public sealed class ServerDefinitionVersion : Entity
 
     public string Version { get; set; } = string.Empty;
     public string ChangeNotes { get; set; } = string.Empty;
+    public List<string> Tags { get; set; } = [];
 
     public int ManifestSchemaVersion { get; set; } = 1;
 

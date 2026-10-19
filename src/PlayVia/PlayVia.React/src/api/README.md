@@ -12,7 +12,13 @@ be edited by hand.
 The generated `GameSummaryDto` model and `useGetApiGames` query hook power the
 homepage catalog. `GameDetailsDto` and `useGetApiGamesId` power the
 `GameDetailsPage`, including its public server-definition summaries and
-published-version information.
+published-version information. Their supported game-version values are
+aggregated from recognized version tags on public, published, deployable
+definition versions; each server-definition summary also includes the other
+tags from those versions for filtering. `ServerDefinitionDetailsDto` and the generated
+`useGetApiGamesGameIdServerDefinitionsServerDefinitionId` hook power the
+`ServerDefinitionDetailsPage`; the endpoint only returns definitions belonging
+to the requested active game that are visible in the public catalog.
 
 Run `npm run generate:api` from the React project while the API is running to
 generate API functions and TanStack Query hooks from

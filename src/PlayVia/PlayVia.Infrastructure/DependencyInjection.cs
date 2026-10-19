@@ -44,11 +44,13 @@ public static class DependencyInjection
         services.AddTransient<IEmailSender, SmtpEmailSender>();
         services.AddScoped<IAuthService, IdentityAuthService>();
         services.AddScoped<IGameCatalogRepository, GameCatalogRepository>();
+        services.AddScoped<IServerDefinitionRepository, ServerDefinitionRepository>();
         services.AddSingleton<IExternalGameProvider, IGDBGameProvider>();
         services.AddScoped<IRegistrationService, EmailFirstRegistrationService>();
         services.AddScoped<IPendingRegistrationCleanupJob, PendingRegistrationCleanupJob>();
         services.AddTransient<IRegistrationEmailJob, RegistrationEmailJob>();
         services.AddTransient<IPasswordResetEmailJob, PasswordResetEmailJob>();
+        services.AddTransient<IPasswordChangedEmailJob, PasswordChangedEmailJob>();
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {

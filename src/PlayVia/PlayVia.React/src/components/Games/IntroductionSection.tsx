@@ -11,7 +11,7 @@ export function IntroductionSection() {
     if (!requireLogin('/games')) {
       return
     }
-    console.log('Global create server clicked')
+    navigate('/games')
   }
 
   const onSupport = () => {

@@ -93,6 +93,19 @@ export default function GameCard({
           ))}
         </div>
 
+        {/* Supported game versions */}
+        {game.supportedGameVersions.length > 0 && (
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="font-medium">Supports</span>
+            <span className="font-mono">{game.supportedGameVersions[0]}</span>
+            {game.supportedGameVersions.length > 1 && (
+              <span className="text-muted-foreground/60">
+                +{game.supportedGameVersions.length - 1} more
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Version */}
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <svg

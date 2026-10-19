@@ -50,10 +50,11 @@ export function LibrarySection() {
   }, [games, search, activeGenre, sort])
 
   const handleCreateServer = (gameId: string) => {
-    if (!requireLogin('/games')) {
+    const destination = `/games/${gameId}`
+    if (!requireLogin(destination)) {
       return
     }
-    console.log(`Create server for game ID: ${gameId}`)
+    navigate(destination)
   }
 
   const handleSelectGame = (gameId: string) => {

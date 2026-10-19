@@ -14,6 +14,7 @@ export interface GameDetailsDto {
   coverImage: string
   bannerImage: string
   genre: string
+  supportedGameVersions: string[]
   officialDefinitionCount: number
   communityDefinitionCount: number
   serverDefinitions: ServerDefinitionSummaryDto[]

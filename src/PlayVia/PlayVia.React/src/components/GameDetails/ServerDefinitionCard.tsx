@@ -1,20 +1,15 @@
 import type { ServerDefinitionSummaryDto } from '../../api/generated/models'
+import { statusStyles } from '../../styles/tailwind-styles'
 
 interface ServerDefinitionCardProps {
+  isAuthenticated: boolean
   serverDefinition: ServerDefinitionSummaryDto
   onView: (definitionId: string) => void
   onCreate: (definitionId: string) => void
 }
 
-const statusStyles = {
-  draft: 'text-status-starting bg-status-starting/10 border-status-starting/25',
-  published:
-    'text-status-running bg-status-running/10 border-status-running/25',
-  deprecated: 'text-status-error bg-status-error/10 border-status-error/25',
-  archived: 'text-muted-foreground bg-muted border-border',
-}
-
 export function ServerDefinitionCard({
+  isAuthenticated,
   serverDefinition,
   onView,
   onCreate,
@@ -113,10 +108,16 @@ export function ServerDefinitionCard({
             disabled={!deployable}
             title={
               deployable
-                ? 'Create with this definition'
+                ? isAuthenticated
+                  ? 'Create with this definition'
+                  : 'Log in to create a server'
                 : 'This definition is not currently deployable'
             }
-            className="text-xs font-semibold text-primary px-3 py-1.5 rounded-md bg-primary/10 border border-primary/30 hover:bg-primary hover:text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-primary/10 disabled:hover:text-primary"
+            className={`text-xs font-semibold text-primary px-3 py-1.5 rounded-md bg-primary/10 border border-primary/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-primary/10 disabled:hover:text-primary
+
+              ${isAuthenticated ? 'hover:bg-primary hover:text-primary-foreground shadow-primary/20' : 'border border-primary/25 bg-primary/10 text-primary/80 shadow-transparent hover:bg-primary/20'}
+
+              `}
           >
             Create Server
           </button>

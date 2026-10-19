@@ -13,6 +13,7 @@ export interface GameSummaryDto {
   coverImage: string
   bannerImage: string
   versions: string[]
+  supportedGameVersions: string[]
   genre: string
   officialDefinitionCount: number
   communityDefinitionCount: number

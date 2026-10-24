@@ -20,6 +20,18 @@ tags from those versions for filtering. `ServerDefinitionDetailsDto` and the gen
 `ServerDefinitionDetailsPage`; the endpoint only returns definitions belonging
 to the requested active game that are visible in the public catalog.
 
+The Create Server wizard uses route-specific generated queries:
+`useGetApiGamesIdCreate` loads the selected game, all selectable definitions,
+published versions, and their parsed user configuration manifests;
+`useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreate` loads one
+definition and its selectable versions; and
+`useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId`
+loads one selected version and its configuration. These responses contain the
+remaining wizard data so moving between steps does not require additional
+catalog requests. The plain `/create` route uses `useGetApiGames` to populate
+game selection. Selectability follows the public catalog lifecycle and
+artifact-backed published-version requirements.
+
 Run `npm run generate:api` from the React project while the API is running to
 generate API functions and TanStack Query hooks from
 `http://localhost:8080/openapi/v1.json`. Override the spec URL with

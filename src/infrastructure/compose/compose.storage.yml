@@ -1,0 +1,7 @@
+volumes:
+  playvia-storage:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${PLAYVIA_STORAGE_HOST_DIR}

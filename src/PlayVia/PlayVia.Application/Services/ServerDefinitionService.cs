@@ -44,4 +44,70 @@ public sealed class ServerDefinitionService(
 
         return ServerDefinitionMappings.ToDetails(definition, gameMetadata);
     }
+
+    public async Task<CreateServerWithDefinitionDto?> GetCreateServerDataAsync(
+        Guid gameId,
+        Guid serverDefinitionId,
+        CancellationToken cancellationToken)
+    {
+        var entry = await serverDefinitionRepository.GetCreateServerDataByDefinitionAsync(
+            gameId,
+            serverDefinitionId,
+            cancellationToken);
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var metadata = await GetGameMetadataAsync(entry, cancellationToken);
+        var definition = entry.ServerDefinitions.Single();
+        return CreateServerWizardMappings.ToWithDefinition(
+            entry,
+            definition,
+            metadata);
+    }
+
+    public async Task<CreateServerWithVersionDto?> GetCreateServerDataByVersionAsync(
+        Guid gameId,
+        Guid serverDefinitionId,
+        Guid versionId,
+        CancellationToken cancellationToken)
+    {
+        var entry = await serverDefinitionRepository.GetCreateServerDataByVersionAsync(
+            gameId,
+            serverDefinitionId,
+            versionId,
+            cancellationToken);
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var metadata = await GetGameMetadataAsync(entry, cancellationToken);
+        var definition = entry.ServerDefinitions.Single();
+        var version = definition.Versions.Single();
+        return CreateServerWizardMappings.ToWithVersion(
+            entry,
+            definition,
+            version,
+            metadata);
+    }
+
+    private async Task<ExternalGameMetadata?> GetGameMetadataAsync(
+        CreateServerGameEntry entry,
+        CancellationToken cancellationToken)
+    {
+        if (!providersByName.TryGetValue(entry.ExternalProvider, out var provider))
+        {
+            throw new ExternalGameProviderException(
+                entry.ExternalProvider,
+                $"No game metadata provider is registered for '{entry.ExternalProvider}'.");
+        }
+
+        var metadata = await provider.GetGamesAsync(
+            [entry.ExternalGameId],
+            cancellationToken);
+        metadata.TryGetValue(entry.ExternalGameId, out var gameMetadata);
+        return gameMetadata;
+    }
 }

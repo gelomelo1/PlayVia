@@ -73,45 +73,6 @@ public sealed class PlatformUserProvisionerTests
             (await userManager.FindByEmailAsync("noreply@playvia.test"))?.Id);
     }
 
-    [Fact]
-    public async Task DevelopmentSampleDataCreatesPublicCatalogDefinition()
-    {
-        await using var services = CreateServices();
-        var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
-        await PlatformUserProvisioner.EnsureExistsAsync(
-            userManager,
-            "noreply@playvia.test");
-        var database = services.GetRequiredService<PlayViaDbContext>();
-
-        await DevelopmentSampleDataSeeder.EnsureExistsAsync(database);
-        await DevelopmentSampleDataSeeder.EnsureExistsAsync(database);
-
-        var game = await database.Games.SingleAsync(
-            item => item.ExternalProvider == "igdb"
-                && item.ExternalGameId == "121");
-        Assert.True(game.IsActive);
-
-        var definition = await database.ServerDefinitions
-            .Include(item => item.Versions)
-            .SingleAsync(item => item.GameId == game.Id);
-        Assert.Equal(PlatformUserProvisioner.UserId, definition.OwnerUserId);
-        Assert.Equal(PublisherType.Platform, definition.PublisherType);
-        Assert.Equal(ServerDefinitionVisibility.Public, definition.Visibility);
-        Assert.Equal(ServerDefinitionStatus.Published, definition.Status);
-        var version = Assert.Single(definition.Versions);
-        Assert.Equal(ServerDefinitionVersionStatus.Published, version.Status);
-        Assert.NotNull(version.ArtifactId);
-        Assert.NotNull(version.PublishedAt);
-        Assert.NotNull(version.ResolvedManifestJson);
-        Assert.True(await database.Artifacts.AnyAsync(
-            item => item.Id == version.ArtifactId));
-
-        var catalog = await new GameCatalogRepository(database)
-            .GetActiveGameDetailsByIdAsync(game.Id, CancellationToken.None);
-        Assert.NotNull(catalog);
-        Assert.Equal(definition.Id, Assert.Single(catalog.ServerDefinitions).Id);
-    }
-
     private static ServiceProvider CreateServices()
     {
         var services = new ServiceCollection();

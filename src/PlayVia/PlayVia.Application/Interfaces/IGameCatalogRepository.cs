@@ -10,4 +10,8 @@ public interface IGameCatalogRepository
     Task<GameDetailsCatalogEntry?> GetActiveGameDetailsByIdAsync(
         Guid id,
         CancellationToken cancellationToken);
+
+    Task<CreateServerGameEntry?> GetCreateServerDataByGameAsync(
+        Guid gameId,
+        CancellationToken cancellationToken);
 }

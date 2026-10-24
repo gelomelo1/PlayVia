@@ -1,5 +1,52 @@
 # Validation
 
+## Implicit field-ID tokens — 2026-10-24
+
+| Check | Result |
+| --- | --- |
+| .NET solution build | Passed, zero warnings and errors |
+| .NET tests | Passed, 267 passed and zero skipped |
+| Manifest binding-property rejection and field-ID grammar | Passed |
+| Token resolution, unused fields, rendering and sample seeder | Passed |
+| React TypeScript production build | Passed |
+| React ESLint | Passed |
+| Orval API client regeneration | Not needed; no OpenAPI/API DTO contract changed |
+
+
+## Optional configuration fields — 2026-10-24
+
+Required manifest fields default to `true`; `required: false` permits an empty
+value while still applying regex, range, and option membership rules when a
+value is supplied. `requiredErrorMessage` provides an optional required-value
+message. Frontend validation checks all fields before navigation, and backend
+manifest value validation rejects submitted configurations that violate the
+same rules.
+
+| Check | Result |
+| --- | --- |
+| .NET solution build | Passed, zero warnings and errors |
+| .NET tests | Passed, 272 passed and zero skipped |
+| React TypeScript production build | Passed |
+| React ESLint | Passed |
+| Orval API client regeneration | Passed from the Development OpenAPI endpoint |
+
+## Configuration field validation — 2026-10-24
+
+| Check | Result |
+| --- | --- |
+| .NET solution build | Passed, zero warnings and errors |
+| .NET tests | Passed, 273 passed and zero skipped |
+| Regex compilation and bounded matching | Passed, including timeout behavior |
+| Manifest types, defaults, options and custom messages | Passed |
+| Development sample manifest and seeder | Passed, including new choice types |
+| Orval API client regeneration | Passed from the running Development OpenAPI endpoint |
+| React TypeScript production build | Passed |
+| React ESLint | Passed |
+
+The Docker-dependent tests ran because the development Docker daemon was
+available. These additions extend the existing JSON manifest and do not alter
+the relational schema, so no EF migration was required.
+
 ## Database foundation — 2026-10-01
 
 | Check | Result |

@@ -37,6 +37,11 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public ICollection<ServerOperation> ModifiedServerOperations { get; set; } = [];
     public ICollection<Secret> CreatedSecrets { get; set; } = [];
     public ICollection<Secret> ModifiedSecrets { get; set; } = [];
+    public ICollection<ServerDefinitionVersionFile> CreatedServerDefinitionVersionFiles { get; set; } = [];
+    public ICollection<ServerDefinitionVersionFile> ModifiedServerDefinitionVersionFiles { get; set; } = [];
+    public ICollection<VersionUploadOperation> CreatedVersionUploadOperations { get; set; } = [];
+    public ICollection<VersionUploadOperation> ModifiedVersionUploadOperations { get; set; } = [];
+    public ICollection<VersionUploadOperation> OwnedVersionUploadOperations { get; set; } = [];
     public ICollection<ServerDefinition> OwnedServerDefinitions { get; set; } = [];
     public ICollection<DeploymentTarget> OwnedDeploymentTargets { get; set; } = [];
     public ICollection<ServerInstance> OwnedServerInstances { get; set; } = [];

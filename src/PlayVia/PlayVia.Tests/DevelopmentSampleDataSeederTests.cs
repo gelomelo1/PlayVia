@@ -1,0 +1,144 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Services;
+using PlayVia.Application.Exceptions;
+using PlayVia.Domain.Entities;
+using PlayVia.Domain.Enums;
+using PlayVia.Infrastructure.Games;
+using PlayVia.Infrastructure.Persistence;
+using PlayVia.Infrastructure.Services;
+
+namespace PlayVia.Tests;
+
+public sealed class DevelopmentSampleDataSeederTests
+{
+    private static async Task AddPlatformUserAsync(PlayViaDbContext database)
+    {
+        database.Users.Add(new ApplicationUser
+        {
+            Id = PlatformUserProvisioner.UserId,
+            UserName = "platform",
+            DisplayName = "PlayVia",
+            NormalizedDisplayName = "PLAYVIA"
+        });
+        await database.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task SeedsSampleVersionThroughThePipelineAndIsIdempotent()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+        await AddPlatformUserAsync(database);
+
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+        var blobsAfterFirstRun = host.PublishedBlobs().Count;
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        // The sample went through the real smoke-test stage exactly once.
+        Assert.Equal(["start", "wait", "remove"], host.Runtime.Calls);
+        Assert.Equal(blobsAfterFirstRun, host.PublishedBlobs().Count);
+
+        var game = await database.Games.SingleAsync(
+            item => item.ExternalProvider == "igdb" && item.ExternalGameId == "121");
+        Assert.True(game.IsActive);
+
+        var definition = await database.ServerDefinitions
+            .Include(item => item.Versions)
+            .SingleAsync(item => item.GameId == game.Id);
+        Assert.Equal(PlayVia.Infrastructure.Services.PlatformUserProvisioner.UserId, definition.OwnerUserId);
+        Assert.Equal(ServerDefinitionVisibility.Public, definition.Visibility);
+        Assert.Equal(ServerDefinitionStatus.Published, definition.Status);
+
+        var version = Assert.Single(definition.Versions);
+        Assert.Equal(ServerDefinitionVersionStatus.Published, version.Status);
+        Assert.NotNull(version.PublishedAt);
+        Assert.Contains("\"id\":\"max-players\"", version.ResolvedManifestJson);
+        var manifest = UserManifestParser.ParseManifest(version.UserManifestJson, 200).Manifest!;
+        var serverNameField = manifest.Fields.Single(field => field.Id == "server-name");
+        Assert.Equal("^[A-Za-z0-9][A-Za-z0-9 _-]{2,31}$", serverNameField.Regex);
+        Assert.NotNull(serverNameField.RegexErrorMessage);
+        Assert.True(serverNameField.Required);
+        var playerCountField = manifest.Fields.Single(field => field.Id == "max-players");
+        Assert.True(playerCountField.Required);
+        var optionalDescription = manifest.Fields.Single(field => field.Id == "server-description");
+        Assert.False(optionalDescription.Required);
+        Assert.Equal("", optionalDescription.Default.GetString());
+        Assert.Equal("At least one player is required.", playerCountField.MinErrorMessage);
+        Assert.Equal("The server supports up to 100 players.", playerCountField.MaxErrorMessage);
+        Assert.Contains(manifest.Fields, field => field.Type == "multi-select");
+        Assert.Contains(manifest.Fields, field => field.Type == "autocomplete");
+        Assert.Contains(manifest.Fields, field => field.Type == "multi-autocomplete");
+
+        var files = await database.ServerDefinitionVersionFiles
+            .Where(item => item.ServerDefinitionVersionId == version.Id)
+            .Include(item => item.Artifact)
+            .ToListAsync();
+        var file = Assert.Single(files);
+        Assert.Equal("docker-compose.yml", file.Path);
+        Assert.Single(host.PublishedBlobs());
+        Assert.Single(await database.Artifacts.ToListAsync());
+
+        var catalog = await new GameCatalogRepository(database)
+            .GetActiveGameDetailsByIdAsync(game.Id, CancellationToken.None);
+        Assert.NotNull(catalog);
+        Assert.Equal(definition.Id, Assert.Single(catalog.ServerDefinitions).Id);
+    }
+
+    [Fact]
+    public async Task DoesNotClaimSuccessWhenThePipelineFails()
+    {
+        await using var host = UploadPipelineHost.Create();
+        host.Runtime.ReadinessFailure = new ContainerRuntimeException(
+            ContainerFailureKind.NotReady,
+            "The service did not become ready.");
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider));
+
+        Assert.Contains("smoke_test_not_ready", exception.Message);
+        Assert.Empty(await database.ServerDefinitionVersions.ToListAsync());
+        Assert.Empty(await database.ServerDefinitionVersionFiles.ToListAsync());
+        Assert.Empty(host.PublishedBlobs());
+    }
+
+    [Fact]
+    public async Task ResetRecreatesTheSampleVersion()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+        await AddPlatformUserAsync(database);
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        await DevelopmentSampleDataSeeder.ResetAsync(scope.ServiceProvider);
+
+        Assert.Single(await database.ServerDefinitionVersions.ToListAsync());
+        Assert.Single(await database.ServerDefinitionVersionFiles.ToListAsync());
+        Assert.Equal(["start", "wait", "remove", "start", "wait", "remove"], host.Runtime.Calls);
+    }
+
+    [Fact]
+    public async Task ReplacesALegacySampleVersionThatHasNoFiles()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+        await AddPlatformUserAsync(database);
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+        var version = await database.ServerDefinitionVersions.SingleAsync();
+        database.ServerDefinitionVersionFiles.RemoveRange(database.ServerDefinitionVersionFiles);
+        await database.SaveChangesAsync();
+        var legacyId = version.Id;
+
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        var current = await database.ServerDefinitionVersions.SingleAsync();
+        Assert.NotEqual(legacyId, current.Id);
+        Assert.Single(await database.ServerDefinitionVersionFiles.ToListAsync());
+    }
+}

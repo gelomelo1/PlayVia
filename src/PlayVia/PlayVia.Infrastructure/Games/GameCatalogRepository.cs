@@ -11,6 +11,87 @@ namespace PlayVia.Infrastructure.Games;
 public sealed class GameCatalogRepository(
     PlayViaDbContext database) : IGameCatalogRepository
 {
+    public async Task<CreateServerGameEntry?> GetCreateServerDataByGameAsync(
+        Guid gameId,
+        CancellationToken cancellationToken)
+    {
+        var game = await database.Games
+            .AsNoTracking()
+            .Where(item => item.Id == gameId && item.IsActive)
+            .Select(item => new
+            {
+                item.Id,
+                item.ExternalProvider,
+                item.ExternalGameId
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (game is null)
+        {
+            return null;
+        }
+
+        var definitions = await database.ServerDefinitions
+            .AsNoTracking()
+            .Where(item =>
+                item.GameId == gameId &&
+                item.Status == ServerDefinitionStatus.Published &&
+                item.Visibility == ServerDefinitionVisibility.Public &&
+                SelectableVersions().Any(version =>
+                    version.ServerDefinitionId == item.Id))
+            .OrderBy(item => item.Id)
+            .Select(item => new
+            {
+                item.Id,
+                item.GameId,
+                item.Name,
+                item.Description,
+                Publisher = item.PublisherType == PublisherType.Platform
+                    ? "PlayVia"
+                    : item.OwnerUser.DisplayName,
+                item.PublisherType,
+                item.Status
+            })
+            .ToListAsync(cancellationToken);
+
+        var definitionIds = definitions.Select(item => item.Id).ToArray();
+        var versions = definitionIds.Length == 0
+            ? new List<WizardVersionRow>()
+            : await SelectableVersions()
+                .Where(item => definitionIds.Contains(item.ServerDefinitionId))
+                .OrderBy(item => item.ServerDefinitionId)
+                .ThenByDescending(item => item.PublishedAt)
+                .ThenBy(item => item.Id)
+                .Select(item => new WizardVersionRow(
+                    item.ServerDefinitionId,
+                    new CreateServerVersionEntry(
+                        item.Id,
+                        item.Version,
+                        item.ChangeNotes,
+                        item.Status,
+                        item.PublishedAt!.Value,
+                        item.ManifestSchemaVersion,
+                        item.Tags,
+                        item.UserManifestJson)))
+                .ToListAsync(cancellationToken);
+        var versionsByDefinition = versions
+            .GroupBy(item => item.ServerDefinitionId)
+            .ToDictionary(group => group.Key, group => group.Select(item => item.Entry).ToArray());
+
+        return new CreateServerGameEntry(
+            game.Id,
+            game.ExternalProvider,
+            game.ExternalGameId,
+            definitions.Select(item => new CreateServerDefinitionEntry(
+                item.Id,
+                item.GameId,
+                item.Name,
+                item.Description,
+                item.Publisher,
+                item.PublisherType,
+                item.Status,
+                versionsByDefinition.GetValueOrDefault(item.Id, []))).ToArray());
+    }
+
     public async Task<IReadOnlyList<GameCatalogEntry>> GetActiveGamesAsync(
         CancellationToken cancellationToken)
     {
@@ -30,7 +111,7 @@ public sealed class GameCatalogRepository(
                   definition.Status == ServerDefinitionStatus.Published &&
                   definition.Visibility == ServerDefinitionVisibility.Public &&
                   version.Status == ServerDefinitionVersionStatus.Published &&
-                  version.ArtifactId != null &&
+                  version.Files.Any() &&
                   version.PublishedAt != null &&
                   version.ResolvedManifestJson != null
             select new
@@ -93,7 +174,7 @@ public sealed class GameCatalogRepository(
                 database.ServerDefinitionVersions.Any(version =>
                     version.ServerDefinitionId == definition.Id &&
                     version.Status == ServerDefinitionVersionStatus.Published &&
-                    version.ArtifactId != null &&
+                    version.Files.Any() &&
                     version.PublishedAt != null &&
                     version.ResolvedManifestJson != null))
             .OrderBy(definition => definition.Id)
@@ -121,7 +202,7 @@ public sealed class GameCatalogRepository(
                 .Where(version =>
                     definitionIds.Contains(version.ServerDefinitionId) &&
                     version.Status == ServerDefinitionVersionStatus.Published &&
-                    version.ArtifactId != null &&
+                    version.Files.Any() &&
                     version.PublishedAt != null &&
                     version.ResolvedManifestJson != null)
                 .OrderByDescending(version => version.PublishedAt)
@@ -177,6 +258,19 @@ public sealed class GameCatalogRepository(
         PublishedVersionCatalogEntry Entry,
         IReadOnlyList<string> Tags);
 
+    private IQueryable<ServerDefinitionVersion> SelectableVersions() =>
+        database.ServerDefinitionVersions
+            .AsNoTracking()
+            .Where(version =>
+                version.Status == ServerDefinitionVersionStatus.Published &&
+                version.Files.Any() &&
+                version.PublishedAt != null &&
+                version.ResolvedManifestJson != null);
+
+    private sealed record WizardVersionRow(
+        Guid ServerDefinitionId,
+        CreateServerVersionEntry Entry);
+
     private IQueryable<GameCatalogEntry> CreateActiveGamesQuery(Guid? id = null)
     {
         var publicDefinitions = database.ServerDefinitions
@@ -186,7 +280,7 @@ public sealed class GameCatalogRepository(
                 database.ServerDefinitionVersions.Any(version =>
                     version.ServerDefinitionId == definition.Id &&
                     version.Status == ServerDefinitionVersionStatus.Published &&
-                    version.ArtifactId != null &&
+                    version.Files.Any() &&
                     version.PublishedAt != null &&
                     version.ResolvedManifestJson != null));
 

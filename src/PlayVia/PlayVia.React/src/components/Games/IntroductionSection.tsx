@@ -1,17 +1,14 @@
 import { useNavigate } from 'react-router'
 import { useAuthStore } from '../../contexts/auth-store'
-import { useRequireLogin } from '../../hooks/use-require-login'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
 
 export function IntroductionSection() {
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
-  const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
 
   const onGlobalCreate = () => {
-    if (!requireLogin('/games')) {
-      return
-    }
-    navigate('/games')
+    navigateToCreateServer()
   }
 
   const onSupport = () => {

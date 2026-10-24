@@ -29,4 +29,42 @@ public sealed class ServerDefinitionController(
             cancellationToken);
         return definition is null ? NotFound() : Ok(definition);
     }
+
+    /// <summary>Returns a definition and its selectable versions for server creation.</summary>
+    [HttpGet("{serverDefinitionId:guid}/create")]
+    [ProducesResponseType(typeof(CreateServerWithDefinitionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CreateServerWithDefinitionDto>> GetCreateServerData(
+        Guid gameId,
+        Guid serverDefinitionId,
+        CancellationToken cancellationToken)
+    {
+        var data = await serverDefinitionService.GetCreateServerDataAsync(
+            gameId,
+            serverDefinitionId,
+            cancellationToken);
+        return data is null ? NotFound() : Ok(data);
+    }
+
+    /// <summary>Returns a selected version and its configuration for server creation.</summary>
+    [HttpGet("{serverDefinitionId:guid}/create/{versionId:guid}")]
+    [ProducesResponseType(typeof(CreateServerWithVersionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CreateServerWithVersionDto>> GetCreateServerDataByVersion(
+        Guid gameId,
+        Guid serverDefinitionId,
+        Guid versionId,
+        CancellationToken cancellationToken)
+    {
+        var data = await serverDefinitionService.GetCreateServerDataByVersionAsync(
+            gameId,
+            serverDefinitionId,
+            versionId,
+            cancellationToken);
+        return data is null ? NotFound() : Ok(data);
+    }
 }

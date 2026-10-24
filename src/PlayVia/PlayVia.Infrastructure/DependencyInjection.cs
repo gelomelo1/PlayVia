@@ -3,12 +3,18 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Hangfire;
 using Hangfire.PostgreSql;
+using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Extensions;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Entities;
+using PlayVia.Infrastructure.Archives;
 using PlayVia.Infrastructure.Authentication;
+using PlayVia.Infrastructure.Containers;
 using PlayVia.Infrastructure.Games;
 using PlayVia.Infrastructure.Persistence;
 using PlayVia.Infrastructure.Services;
+using PlayVia.Infrastructure.Storage;
+using PlayVia.Infrastructure.Workspaces;
 using Microsoft.AspNetCore.Identity;
 
 namespace PlayVia.Infrastructure;
@@ -51,6 +57,7 @@ public static class DependencyInjection
         services.AddTransient<IRegistrationEmailJob, RegistrationEmailJob>();
         services.AddTransient<IPasswordResetEmailJob, PasswordResetEmailJob>();
         services.AddTransient<IPasswordChangedEmailJob, PasswordChangedEmailJob>();
+        services.AddVersionUploadInfrastructure(configuration);
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {
@@ -69,6 +76,35 @@ public static class DependencyInjection
             .AddSignInManager()
             .AddDefaultTokenProviders();
 
+        return services;
+    }
+
+    // Storage paths and container settings are validated lazily on first use, so
+    // environments that never upload (for example production before the upload
+    // feature ships) start without them.
+    public static IServiceCollection AddVersionUploadInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddVersionUploadPipeline(
+            configuration.GetSection("VersionUpload:Limits").Get<PackageLimits>() ?? new PackageLimits(),
+            configuration.GetSection("VersionUpload:SmokeTest").Get<SmokeTestPolicy>() ?? new SmokeTestPolicy());
+
+        services.Configure<LocalStorageOptions>(configuration.GetSection(LocalStorageOptions.SectionName));
+        services.Configure<ContainerRuntimeOptions>(configuration.GetSection(ContainerRuntimeOptions.SectionName));
+
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IArtifactBlobStore, LocalFileSystemBlobStore>();
+        services.AddSingleton<IWorkspaceProvider, LocalWorkspaceProvider>();
+        services.AddSingleton<IPackageArchiveReader, ZipPackageArchiveReader>();
+        services.AddSingleton<IProcessRunner, ProcessRunner>();
+        services.AddSingleton<IContainerRuntime, DockerComposeRuntime>();
+        services.AddScoped<IVersionUploadRepository, VersionUploadRepository>();
+        services.AddScoped<DatabaseUploadProgressReporter>();
+        services.AddScoped<IUploadProgressReporter>(provider =>
+            provider.GetRequiredService<DatabaseUploadProgressReporter>());
+        services.AddScoped<IVersionUploadStatusReader>(provider =>
+            provider.GetRequiredService<DatabaseUploadProgressReporter>());
         return services;
     }
 }

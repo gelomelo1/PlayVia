@@ -32,6 +32,19 @@ export const router = createBrowserRouter([
           }),
       },
       {
+        path: '/create',
+        lazy: async () => {
+          const module = await import('./pages/CreateServerPage')
+          return {
+            Component: () => (
+              <RequireAuth>
+                <module.CreateServerPage />
+              </RequireAuth>
+            ),
+          }
+        },
+      },
+      {
         path: '/games/:gameId',
         lazy: () =>
           import('./pages/GameDetailsPage').then((module) => ({
@@ -39,11 +52,52 @@ export const router = createBrowserRouter([
           })),
       },
       {
+        path: '/games/:gameId/create',
+        lazy: async () => {
+          const module = await import('./pages/CreateServerWithGamePage')
+          return {
+            Component: () => (
+              <RequireAuth>
+                <module.CreateServerWithGamePage />
+              </RequireAuth>
+            ),
+          }
+        },
+      },
+      {
         path: '/games/:gameId/server-definitions/:serverDefinitionId',
         lazy: () =>
           import('./pages/ServerDefinitionDetailsPage').then((module) => ({
             Component: module.ServerDefinitionDetailsPage,
           })),
+      },
+      {
+        path: '/games/:gameId/server-definitions/:serverDefinitionId/create',
+        lazy: async () => {
+          const module = await import(
+            './pages/CreateServerWithServerDefinitionPage'
+          )
+          return {
+            Component: () => (
+              <RequireAuth>
+                <module.CreateServerWithServerDefinitionPage />
+              </RequireAuth>
+            ),
+          }
+        },
+      },
+      {
+        path: '/games/:gameId/server-definitions/:serverDefinitionId/create/:versionId',
+        lazy: async () => {
+          const module = await import('./pages/CreateServerWithVersionPage')
+          return {
+            Component: () => (
+              <RequireAuth>
+                <module.CreateServerWithVersionPage />
+              </RequireAuth>
+            ),
+          }
+        },
       },
       {
         path: '/login',

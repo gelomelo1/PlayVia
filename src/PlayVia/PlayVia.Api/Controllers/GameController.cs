@@ -36,4 +36,18 @@ public sealed class GameController(IGameService gameService) : ControllerBase
         var game = await gameService.GetDetailsByIdAsync(id, cancellationToken);
         return game is null ? NotFound() : Ok(game);
     }
+
+    /// <summary>Returns all selectable definitions and versions for server creation.</summary>
+    [HttpGet("{id:guid}/create")]
+    [ProducesResponseType(typeof(CreateServerWithGameDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CreateServerWithGameDto>> GetCreateServerData(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var data = await gameService.GetCreateServerDataAsync(id, cancellationToken);
+        return data is null ? NotFound() : Ok(data);
+    }
 }

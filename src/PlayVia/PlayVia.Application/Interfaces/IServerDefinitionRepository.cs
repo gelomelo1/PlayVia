@@ -8,4 +8,15 @@ public interface IServerDefinitionRepository
         Guid gameId,
         Guid serverDefinitionId,
         CancellationToken cancellationToken);
+
+    Task<CreateServerGameEntry?> GetCreateServerDataByDefinitionAsync(
+        Guid gameId,
+        Guid serverDefinitionId,
+        CancellationToken cancellationToken);
+
+    Task<CreateServerGameEntry?> GetCreateServerDataByVersionAsync(
+        Guid gameId,
+        Guid serverDefinitionId,
+        Guid versionId,
+        CancellationToken cancellationToken);
 }

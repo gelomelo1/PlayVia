@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { getAuthErrorMessages, logout } from '../../api/auth-client'
 import { useAuthStore } from '../../contexts/auth-store'
 import { useRequireLogin } from '../../hooks/use-require-login'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
 import type { Page } from '../../types/page'
 
 const pagePaths: Record<'games' | 'servers' | 'support', string> = {
@@ -37,6 +38,7 @@ export function Header() {
   const currentPage = getCurrentPage(location.pathname)
   const { user, status, initialize, setUser } = useAuthStore()
   const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
 
   const handleNavigation = (page: 'games' | 'servers' | 'support') => {
     setMenuOpen(false)
@@ -48,10 +50,7 @@ export function Header() {
 
   const handleCreateServer = () => {
     setMenuOpen(false)
-    if (!requireLogin(location.pathname)) {
-      return
-    }
-    navigate('/games')
+    navigateToCreateServer()
   }
 
   const handleLogout = async () => {

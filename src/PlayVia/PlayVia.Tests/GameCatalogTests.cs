@@ -211,6 +211,57 @@ public sealed class GameCatalogTests
     }
 
     [Fact]
+    public async Task CreateServerGameQueryReturnsOnlyPublicPublishedDefinitionsAndVersions()
+    {
+        var options = new DbContextOptionsBuilder<PlayViaDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        await using var database = new PlayViaDbContext(options);
+        var game = CreateGame("wizard-game");
+        var owner = CreateUser();
+        var publicDefinition = CreateDefinition(
+            game,
+            owner,
+            PublisherType.Community);
+        publicDefinition.Name = "Selectable";
+        var privateDefinition = CreateDefinition(
+            game,
+            owner,
+            PublisherType.Platform,
+            ServerDefinitionVisibility.Private);
+        var draftDefinition = CreateDefinition(
+            game,
+            owner,
+            PublisherType.Platform,
+            status: ServerDefinitionStatus.Draft);
+        database.Users.Add(owner);
+        database.Games.Add(game);
+        database.ServerDefinitions.AddRange(
+            publicDefinition,
+            privateDefinition,
+            draftDefinition);
+        database.ServerDefinitionVersions.AddRange(
+            CreatePublishedVersion(publicDefinition, "1.0.0"),
+            CreatePublishedVersion(privateDefinition, "1.0.0"),
+            CreatePublishedVersion(draftDefinition, "1.0.0"));
+        await database.SaveChangesAsync();
+        var repository = new GameCatalogRepository(database);
+
+        var result = await repository.GetCreateServerDataByGameAsync(
+            game.Id,
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        var definition = Assert.Single(result.ServerDefinitions);
+        Assert.Equal("Selectable", definition.Name);
+        Assert.Equal("Catalog Owner", definition.Publisher);
+        Assert.Equal("1.0.0", Assert.Single(definition.Versions).Version);
+        Assert.Null(await repository.GetCreateServerDataByGameAsync(
+            Guid.NewGuid(),
+            CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ServiceDispatchesMetadataByProviderAndMapsCountsAndMetadata()
     {
         var igdbGame = CreateGame("100", "igdb");
@@ -396,7 +447,7 @@ public sealed class GameCatalogTests
             ServerDefinition = definition,
             Version = version,
             Status = ServerDefinitionVersionStatus.Published,
-            ArtifactId = Guid.NewGuid(),
+            Files = TestVersionFiles.Single(),
             PublishedAt = publishedAt ?? DateTimeOffset.UtcNow,
             ResolvedManifestJson = """{"ready":true}""",
             Tags = tags.ToList()
@@ -418,6 +469,11 @@ public sealed class GameCatalogTests
                     : games.FirstOrDefault(entry => entry.Id == id) is { } game
                         ? new GameDetailsCatalogEntry(game, [])
                         : null);
+
+        public Task<CreateServerGameEntry?> GetCreateServerDataByGameAsync(
+            Guid gameId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<CreateServerGameEntry?>(null);
     }
 
     private sealed class FakeGameProvider(

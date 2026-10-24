@@ -1,8 +1,7 @@
-import { useLocation, useNavigate } from 'react-router'
 import type { ServerDefinitionDetailsDto } from '../../api/generated/models'
 import { useAuthStore } from '../../contexts/auth-store'
-import { useRequireLogin } from '../../hooks/use-require-login'
-import { ServerDefinitionVersionCard } from './ServerDefinitionVersionCard'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
+import { ServerDefinitionVersionCard } from '../Common/ServerDefinitionVersionCard'
 
 interface ServerDefinitionVersionsSectionProps {
   serverDefinition: ServerDefinitionDetailsDto
@@ -12,9 +11,7 @@ export function ServerDefinitionVersionsSection({
   serverDefinition,
 }: ServerDefinitionVersionsSectionProps) {
   const user = useAuthStore((state) => state.user)
-  const location = useLocation()
-  const navigate = useNavigate()
-  const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
   const recommendedVersion = serverDefinition.versions.find(
     (version) => version.status === 'published' && version.isDeployable,
   )
@@ -23,21 +20,14 @@ export function ServerDefinitionVersionsSection({
     const version = serverDefinition.versions.find(
       (item) => item.id === versionId,
     )
-    if (
-      !version?.isDeployable ||
-      !requireLogin(location.pathname + location.search)
-    ) {
+    if (!version?.isDeployable) {
       return
     }
 
-    navigate('/my-servers', {
-      state: {
-        createServer: {
-          gameId: serverDefinition.gameId,
-          serverDefinitionId: serverDefinition.id,
-          versionId: version.id,
-        },
-      },
+    navigateToCreateServer({
+      gameId: serverDefinition.gameId,
+      serverDefinitionId: serverDefinition.id,
+      versionId: version.id,
     })
   }
 
@@ -59,7 +49,9 @@ export function ServerDefinitionVersionsSection({
               isAuthenticated={!!user}
               recommended={version.id === recommendedVersion?.id}
               version={version}
-              onCreateVersion={handleCreateVersion}
+              isDeployable={version.isDeployable}
+              actionLabel="Create with this version"
+              onAction={handleCreateVersion}
             />
           ))
         ) : (

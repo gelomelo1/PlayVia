@@ -24,7 +24,9 @@ using PlayVia.Domain.Entities;
 using PlayVia.Infrastructure.Services;
 
 var migrateDatabase = args.Contains("--migrate", StringComparer.Ordinal);
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg != "--migrate").ToArray());
+var reseedDevelopmentData = args.Contains("--reseed-dev-data", StringComparer.Ordinal);
+var builder = WebApplication.CreateBuilder(
+    args.Where(arg => arg != "--migrate" && arg != "--reseed-dev-data").ToArray());
 var cookieSecurePolicy = builder.Environment.IsDevelopment()
     ? CookieSecurePolicy.SameAsRequest
     : CookieSecurePolicy.Always;
@@ -46,6 +48,30 @@ builder.Services.AddOpenApi(options =>
 {
     options.AddSchemaTransformer((schema, context, _) =>
     {
+        if (context.JsonTypeInfo.Type == typeof(CreateServerConfigFieldDto) ||
+            context.JsonTypeInfo.Type == typeof(CreateServerSelectOptionDto))
+        {
+            if (schema.Properties?.ContainsKey("value") == true)
+            {
+                schema.Properties["value"] = context.JsonTypeInfo.Type == typeof(CreateServerConfigFieldDto)
+                    ? new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String |
+                               JsonSchemaType.Number |
+                               JsonSchemaType.Boolean |
+                               JsonSchemaType.Array,
+                        Items = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.String | JsonSchemaType.Number
+                        }
+                    }
+                    : new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String | JsonSchemaType.Number | JsonSchemaType.Boolean
+                    };
+            }
+        }
+
         if (context.JsonTypeInfo.Type != typeof(GameSummaryDto) &&
             context.JsonTypeInfo.Type != typeof(GameDetailsDto) &&
             context.JsonTypeInfo.Type != typeof(ServerDefinitionSummaryDto))
@@ -154,6 +180,24 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
+if (reseedDevelopmentData)
+{
+    if (!app.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException(
+            "--reseed-dev-data is only allowed in the Development environment.");
+    }
+
+    await using var scope = app.Services.CreateAsyncScope();
+    var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+    await PlatformUserProvisioner.EnsureExistsAsync(
+        userManager,
+        app.Configuration["Email:Smtp:FromAddress"]);
+    await DevelopmentSampleDataSeeder.ResetAsync(scope.ServiceProvider);
+    return;
+}
+
 // Compose runs this as a separate one-shot container before starting the API.
 if (migrateDatabase)
 {
@@ -166,7 +210,7 @@ if (migrateDatabase)
         app.Configuration["Email:Smtp:FromAddress"]);
     if (app.Environment.IsDevelopment())
     {
-        await DevelopmentSampleDataSeeder.EnsureExistsAsync(database);
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
     }
 
     return;

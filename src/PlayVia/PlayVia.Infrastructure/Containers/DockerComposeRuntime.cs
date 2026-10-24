@@ -1,0 +1,692 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Exceptions;
+using PlayVia.Application.Interfaces;
+using PlayVia.Infrastructure.Workspaces;
+
+namespace PlayVia.Infrastructure.Containers;
+
+// Docker Compose implementation of IContainerRuntime. Everything Docker-specific
+// lives here: process execution, Compose project names, effective-configuration
+// validation and the inspection/readiness logic.
+//
+// Safety: commands use argument lists, a scrubbed environment (HOME points at
+// the workspace's control folder so uploaded ${VARIABLE} references cannot read
+// the application's configuration), a unique project per deployment, and a
+// hardened copy of the Compose file produced by ComposeSecurityPolicy. Only
+// project-scoped resources are ever removed; nothing is pruned globally.
+public sealed partial class DockerComposeRuntime(
+    IOptions<ContainerRuntimeOptions> runtimeOptions,
+    IProcessRunner processRunner,
+    ILogger<DockerComposeRuntime> logger) : IContainerRuntime
+{
+    private const string HardenedFileName = "compose.hardened.json";
+    private const string EmptyEnvFileName = "empty.env";
+    private const int MaxComposeFileBytes = 1024 * 1024;
+
+    [GeneratedRegex("^[a-z]{1,16}$", RegexOptions.CultureInvariant)]
+    private static partial Regex PurposePattern();
+
+    [GeneratedRegex(@"(?i)(password|passwd|secret|token|api[_-]?key|credential)(\s*[=:]\s*)\S+", RegexOptions.CultureInvariant)]
+    private static partial Regex SecretPattern();
+
+    private readonly ConcurrentDictionary<string, DeploymentContext> deployments = new();
+
+    private ContainerRuntimeOptions Options => runtimeOptions.Value;
+
+    public async Task<ContainerDeployment> StartAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        Options.Validate();
+        if (request.Workspace is not LocalWorkspaceDirectory workspace)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.StartFailed,
+                "The Docker Compose runtime requires a local workspace.");
+        }
+
+        if (!PurposePattern().IsMatch(request.Purpose))
+        {
+            throw new ArgumentException("The deployment purpose is invalid.", nameof(request));
+        }
+
+        var projectName = $"playvia-{request.Purpose}-{request.OperationId:N}";
+        var context = new DeploymentContext(
+            projectName,
+            workspace.ContentPath,
+            Path.Combine(workspace.ControlPath, HardenedFileName),
+            Path.Combine(workspace.ControlPath, EmptyEnvFileName),
+            workspace.ControlPath,
+            Path.Combine(workspace.ControlPath, "docker-config"));
+
+        PrepareDockerConfiguration(context);
+        await EnsureAvailableAsync(context, cancellationToken);
+
+        var hardened = await PrepareHardenedConfigurationAsync(request, context, cancellationToken);
+        await File.WriteAllTextAsync(context.HardenedFile, hardened, Encoding.UTF8, cancellationToken);
+
+        deployments[projectName] = context;
+        try
+        {
+            var result = await ComposeAsync(
+                context, ["up", "--detach", "--no-build", "--quiet-pull"], Options.StartTimeout, cancellationToken);
+            if (result.TimedOut)
+            {
+                throw new ContainerRuntimeException(
+                    ContainerFailureKind.StartFailed,
+                    "Starting the test deployment timed out.");
+            }
+
+            if (result.ExitCode != 0)
+            {
+                throw new ContainerRuntimeException(
+                    ContainerFailureKind.StartFailed,
+                    $"The test deployment could not be started: {Summarize(result.StandardError, context)}");
+            }
+        }
+        catch
+        {
+            // A failed or cancelled start may leave a partial deployment behind.
+            await RemoveQuietlyAsync(context);
+            deployments.TryRemove(projectName, out _);
+            throw;
+        }
+
+        return new ContainerDeployment(projectName);
+    }
+
+    public async Task<ContainerDeploymentStatus> InspectAsync(
+        ContainerDeployment deployment,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var result = await ComposeAsync(
+            context, ["ps", "--all", "--format", "json"], Options.CommandTimeout, cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The deployment's status could not be read.");
+        }
+
+        return new ContainerDeploymentStatus(ParseStatus(result.StandardOutput));
+    }
+
+    public async Task WaitUntilReadyAsync(
+        ContainerDeployment deployment,
+        ReadinessProbe probe,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+
+        try
+        {
+            while (true)
+            {
+                var status = await InspectAsync(deployment, linked.Token);
+                var service = status.Services.FirstOrDefault(item => item.Service == probe.Service);
+                var verdict = await EvaluateAsync(probe, service, linked.Token);
+                if (verdict.Ready)
+                {
+                    return;
+                }
+
+                if (verdict.FailureMessage is not null)
+                {
+                    throw new ContainerRuntimeException(ContainerFailureKind.NotReady, verdict.FailureMessage);
+                }
+
+                await Task.Delay(Options.ProbeInterval, linked.Token);
+            }
+        }
+        catch (OperationCanceledException) when (
+            deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.NotReady,
+                $"The service '{probe.Service}' did not become ready within {timeout.TotalSeconds:0} seconds.");
+        }
+    }
+
+    public async Task StopAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        await EnsureSucceededAsync(
+            await ComposeAsync(
+                context,
+                ["stop", "--timeout", Options.StopGracePeriodSeconds.ToString()],
+                Options.CommandTimeout,
+                cancellationToken),
+            "The deployment could not be stopped.");
+    }
+
+    public async Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        await EnsureSucceededAsync(
+            await ComposeAsync(
+                context,
+                ["restart", "--timeout", Options.StopGracePeriodSeconds.ToString()],
+                Options.CommandTimeout,
+                cancellationToken),
+            "The deployment could not be restarted.");
+    }
+
+    public async Task<string> GetDiagnosticsAsync(
+        ContainerDeployment deployment,
+        int maxBytes,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var result = await ComposeAsync(
+            context,
+            ["logs", "--no-color", "--tail", "40"],
+            Options.CommandTimeout,
+            cancellationToken);
+
+        var text = SecretPattern().Replace(
+            (result.StandardOutput + result.StandardError)
+                .Replace(context.ProjectDirectory, "<package>", StringComparison.Ordinal),
+            "$1$2<redacted>");
+        return text.Length <= maxBytes ? text : "..." + text[^maxBytes..];
+    }
+
+    public async Task RemoveAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var result = await ComposeAsync(
+            context,
+            ["down", "--volumes", "--remove-orphans", "--timeout", Options.StopGracePeriodSeconds.ToString()],
+            Options.CommandTimeout,
+            cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.CleanupFailed,
+                "The test deployment could not be fully removed.");
+        }
+
+        deployments.TryRemove(context.ProjectName, out _);
+    }
+
+    private async Task EnsureAvailableAsync(DeploymentContext context, CancellationToken cancellationToken)
+    {
+        const string unavailable =
+            "Docker or Docker Compose is not available in this environment, so the container smoke test cannot run.";
+        try
+        {
+            var result = await RunDockerAsync(
+                context,
+                ["version", "--format", "{{.Server.Version}}"],
+                Options.CommandTimeout,
+                cancellationToken);
+            if (result.ExitCode != 0 || result.TimedOut)
+            {
+                throw new ContainerRuntimeException(ContainerFailureKind.RuntimeUnavailable, unavailable);
+            }
+
+            var compose = await RunDockerAsync(
+                context, ["compose", "version"], Options.CommandTimeout, cancellationToken);
+            if (compose.ExitCode != 0 || compose.TimedOut)
+            {
+                throw new ContainerRuntimeException(ContainerFailureKind.RuntimeUnavailable, unavailable);
+            }
+        }
+        catch (Win32Exception exception)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable, unavailable, innerException: exception);
+        }
+    }
+
+    private async Task<string> PrepareHardenedConfigurationAsync(
+        ContainerDeploymentRequest request,
+        DeploymentContext context,
+        CancellationToken cancellationToken)
+    {
+        var composePath = Path.Combine(context.ProjectDirectory, PackageConventions.ComposeFileName);
+        var info = new FileInfo(composePath);
+        if (!info.Exists || info.Length > MaxComposeFileBytes)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.PolicyViolation,
+                $"'{PackageConventions.ComposeFileName}' is missing or too large.");
+        }
+
+        var sourceIssues = ComposeSourceInspector.Inspect(
+            await File.ReadAllTextAsync(composePath, cancellationToken));
+        if (sourceIssues.Count > 0)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.PolicyViolation,
+                "The Compose file violates the security policy.",
+                sourceIssues);
+        }
+
+        await File.WriteAllTextAsync(context.EmptyEnvFile, string.Empty, cancellationToken);
+
+        // Interpolation happens here, with the scrubbed environment, so that
+        // the policy validates the values Docker would really use.
+        var config = await RunDockerAsync(
+            context,
+            [
+                "compose", "-p", context.ProjectName,
+                "--project-directory", context.ProjectDirectory,
+                "--env-file", context.EmptyEnvFile,
+                "-f", composePath,
+                "config", "--no-env-resolution", "--format", "json"
+            ],
+            Options.CommandTimeout,
+            cancellationToken);
+
+        if (config.ExitCode != 0 || config.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.PolicyViolation,
+                $"The Compose file is invalid: {Summarize(config.StandardError, context)}");
+        }
+
+        JsonObject effective;
+        try
+        {
+            effective = JsonNode.Parse(config.StandardOutput) as JsonObject
+                ?? throw new JsonException("Unexpected configuration.");
+        }
+        catch (JsonException exception)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.PolicyViolation,
+                "The Compose file could not be interpreted.",
+                innerException: exception);
+        }
+
+        var outcome = new ComposeSecurityPolicy(Options).Apply(
+            effective,
+            new ComposePolicyContext(
+                context.ProjectName,
+                context.ProjectDirectory,
+                request.OperationId.ToString("N"),
+                request.Purpose,
+                request.ProbeService,
+                request.ProbePorts));
+        if (!outcome.IsValid)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.PolicyViolation,
+                outcome.Issues.Count == 1
+                    ? outcome.Issues[0].Message
+                    : $"The Compose file violates the security policy ({outcome.Issues.Count} problems).",
+                outcome.Issues);
+        }
+
+        EscapeInterpolation(outcome.Hardened!);
+        return outcome.Hardened!.ToJsonString();
+    }
+
+    // The hardened file already contains final values; stop Compose from
+    // interpolating them a second time.
+    private static void EscapeInterpolation(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(item => item.Key).ToArray())
+                {
+                    if (obj[key] is JsonValue value && value.TryGetValue<string>(out var text))
+                    {
+                        obj[key] = text.Replace("$", "$$", StringComparison.Ordinal);
+                    }
+                    else
+                    {
+                        EscapeInterpolation(obj[key]);
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                for (var i = 0; i < array.Count; i++)
+                {
+                    if (array[i] is JsonValue value && value.TryGetValue<string>(out var text))
+                    {
+                        array[i] = text.Replace("$", "$$", StringComparison.Ordinal);
+                    }
+                    else
+                    {
+                        EscapeInterpolation(array[i]);
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private async Task<ReadinessVerdict> EvaluateAsync(
+        ReadinessProbe probe,
+        ContainerServiceStatus? service,
+        CancellationToken cancellationToken)
+    {
+        if (service is null)
+        {
+            return ReadinessVerdict.Fail($"The service '{probe.Service}' has no running container.");
+        }
+
+        if (service.State is "exited" or "dead")
+        {
+            return ReadinessVerdict.Fail($"The service '{probe.Service}' stopped unexpectedly.");
+        }
+
+        switch (probe.Kind)
+        {
+            case ReadinessProbeKind.ComposeHealthCheck:
+                return service.Health switch
+                {
+                    ContainerHealth.Healthy => ReadinessVerdict.Success,
+                    ContainerHealth.Unhealthy => ReadinessVerdict.Fail(
+                        $"The service '{probe.Service}' reported itself unhealthy."),
+                    ContainerHealth.None when service.State == "running" => ReadinessVerdict.Fail(
+                        $"The service '{probe.Service}' declares no health check, so its connectivity could not be verified. " +
+                        "Declare a health check or use a TCP or HTTP probe."),
+                    _ => ReadinessVerdict.Wait
+                };
+
+            case ReadinessProbeKind.Tcp or ReadinessProbeKind.Http:
+                if (service.State != "running")
+                {
+                    return ReadinessVerdict.Wait;
+                }
+
+                if (probe.ContainerPort is not { } port ||
+                    !service.PublishedLoopbackPorts.TryGetValue(port, out var hostPort))
+                {
+                    return ReadinessVerdict.Fail(
+                        $"The probe port {probe.ContainerPort} of '{probe.Service}' is not published.");
+                }
+
+                var reachable = probe.Kind == ReadinessProbeKind.Tcp
+                    ? await TcpReachableAsync(hostPort, cancellationToken)
+                    : await HttpReadyAsync(hostPort, probe, cancellationToken);
+                return reachable ? ReadinessVerdict.Success : ReadinessVerdict.Wait;
+
+            default:
+                return ReadinessVerdict.Fail("The readiness probe kind is not supported.");
+        }
+    }
+
+    private async Task<bool> TcpReachableAsync(int hostPort, CancellationToken cancellationToken)
+    {
+        using var client = new TcpClient();
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        attempt.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            await client.ConnectAsync(Options.ProbeHost, hostPort, attempt.Token);
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is SocketException or OperationCanceledException or IOException &&
+            !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> HttpReadyAsync(
+        int hostPort,
+        ReadinessProbe probe,
+        CancellationToken cancellationToken)
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        try
+        {
+            var builder = new UriBuilder("http", Options.ProbeHost, hostPort, probe.HttpPath);
+            using var response = await client.GetAsync(builder.Uri, cancellationToken);
+            return (int)response.StatusCode == probe.ExpectedHttpStatus;
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or TaskCanceledException &&
+            !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private static List<ContainerServiceStatus> ParseStatus(string output)
+    {
+        var elements = new List<JsonElement>();
+        var trimmed = output.Trim();
+        if (trimmed.Length == 0)
+        {
+            return [];
+        }
+
+        if (trimmed.StartsWith('['))
+        {
+            using var document = JsonDocument.Parse(trimmed);
+            elements.AddRange(document.RootElement.EnumerateArray().Select(item => item.Clone()));
+        }
+        else
+        {
+            foreach (var line in trimmed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                using var document = JsonDocument.Parse(line);
+                elements.Add(document.RootElement.Clone());
+            }
+        }
+
+        return elements.Select(element =>
+        {
+            var ports = new Dictionary<int, int>();
+            if (element.TryGetProperty("Publishers", out var publishers) &&
+                publishers.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var publisher in publishers.EnumerateArray())
+                {
+                    if (publisher.TryGetProperty("TargetPort", out var target) &&
+                        publisher.TryGetProperty("PublishedPort", out var published) &&
+                        target.TryGetInt32(out var targetPort) &&
+                        published.TryGetInt32(out var publishedPort) &&
+                        publishedPort > 0)
+                    {
+                        ports[targetPort] = publishedPort;
+                    }
+                }
+            }
+
+            var health = GetString(element, "Health") switch
+            {
+                "healthy" => ContainerHealth.Healthy,
+                "unhealthy" => ContainerHealth.Unhealthy,
+                "starting" => ContainerHealth.Starting,
+                _ => ContainerHealth.None
+            };
+
+            return new ContainerServiceStatus(
+                GetString(element, "Service"),
+                GetString(element, "State"),
+                health,
+                ports);
+        }).ToList();
+    }
+
+    private static string GetString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
+            ? property.GetString() ?? string.Empty
+            : string.Empty;
+
+    private Task<ProcessResult> ComposeAsync(
+        DeploymentContext context,
+        IReadOnlyList<string> command,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var arguments = new List<string>
+        {
+            "compose", "-p", context.ProjectName,
+            "--project-directory", context.ProjectDirectory,
+            "--env-file", context.EmptyEnvFile
+        };
+
+        if (File.Exists(context.HardenedFile))
+        {
+            arguments.AddRange(["-f", context.HardenedFile]);
+        }
+
+        arguments.AddRange(command);
+        return RunDockerAsync(context, arguments, timeout, cancellationToken);
+    }
+
+    private async Task<ProcessResult> RunDockerAsync(
+        DeploymentContext context,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await processRunner.RunAsync(
+                new ProcessCommand(
+                    Options.DockerExecutable,
+                    arguments,
+                    context.ControlDirectory,
+                    BuildEnvironment(context),
+                    timeout),
+                cancellationToken);
+        }
+        catch (Win32Exception exception)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "Docker or Docker Compose is not available in this environment, so the container smoke test cannot run.",
+                innerException: exception);
+        }
+    }
+
+    // The operation gets its own Docker client configuration: the host's settings
+    // and plugins are reused, but registry credentials and credential helpers are
+    // not, so uploaded packages can only pull public images.
+    private static void PrepareDockerConfiguration(DeploymentContext context)
+    {
+        Directory.CreateDirectory(context.DockerConfigDirectory);
+        var source = Environment.GetEnvironmentVariable("DOCKER_CONFIG") ??
+            Path.Combine(Environment.GetEnvironmentVariable("HOME") ?? string.Empty, ".docker");
+
+        var configFile = Path.Combine(source, "config.json");
+        var config = new JsonObject();
+        if (File.Exists(configFile))
+        {
+            try
+            {
+                config = JsonNode.Parse(File.ReadAllText(configFile)) as JsonObject ?? config;
+            }
+            catch (JsonException)
+            {
+                config = new JsonObject();
+            }
+        }
+
+        foreach (var key in new[] { "auths", "credsStore", "credHelpers", "proxies" })
+        {
+            config.Remove(key);
+        }
+
+        File.WriteAllText(Path.Combine(context.DockerConfigDirectory, "config.json"), config.ToJsonString());
+
+        foreach (var name in new[] { "cli-plugins", "contexts" })
+        {
+            var original = Path.Combine(source, name);
+            var link = Path.Combine(context.DockerConfigDirectory, name);
+            if (Directory.Exists(original) && !Directory.Exists(link))
+            {
+                Directory.CreateSymbolicLink(link, original);
+            }
+        }
+    }
+
+    // Only what the Docker client needs to find its daemon and plugins.
+    private static Dictionary<string, string> BuildEnvironment(DeploymentContext context)
+    {
+        var environment = new Dictionary<string, string>
+        {
+            ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/local/bin:/usr/bin:/bin",
+            ["HOME"] = context.ControlDirectory
+        };
+
+        environment["DOCKER_CONFIG"] = context.DockerConfigDirectory;
+
+        foreach (var name in new[] { "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH" })
+        {
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
+            {
+                environment[name] = value;
+            }
+        }
+
+        return environment;
+    }
+
+    private async Task RemoveQuietlyAsync(DeploymentContext context)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(Options.CommandTimeout);
+            await ComposeAsync(
+                context,
+                ["down", "--volumes", "--remove-orphans", "--timeout", Options.StopGracePeriodSeconds.ToString()],
+                Options.CommandTimeout,
+                timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Failed to clean up the partial deployment {Project}.", context.ProjectName);
+        }
+    }
+
+    private DeploymentContext GetContext(ContainerDeployment deployment) =>
+        deployments.TryGetValue(deployment.ProjectName, out var context)
+            ? context
+            : throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The deployment is not known to this runtime instance.");
+
+    private static Task EnsureSucceededAsync(ProcessResult result, string message) =>
+        result.ExitCode == 0 && !result.TimedOut
+            ? Task.CompletedTask
+            : throw new ContainerRuntimeException(ContainerFailureKind.StartFailed, message);
+
+    // One short, path-free line from Docker's error output.
+    private static string Summarize(string errorOutput, DeploymentContext context)
+    {
+        var line = errorOutput
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .LastOrDefault() ?? "unknown error";
+        line = line.Replace(context.ProjectDirectory, "<package>", StringComparison.Ordinal);
+        line = SecretPattern().Replace(line, "$1$2<redacted>");
+        return line.Length <= 200 ? line : line[..200] + "...";
+    }
+
+    private sealed record DeploymentContext(
+        string ProjectName,
+        string ProjectDirectory,
+        string HardenedFile,
+        string EmptyEnvFile,
+        string ControlDirectory,
+        string DockerConfigDirectory);
+
+    private readonly record struct ReadinessVerdict(bool Ready, string? FailureMessage)
+    {
+        public static ReadinessVerdict Success => new(true, null);
+        public static ReadinessVerdict Wait => new(false, null);
+        public static ReadinessVerdict Fail(string message) => new(false, message);
+    }
+}

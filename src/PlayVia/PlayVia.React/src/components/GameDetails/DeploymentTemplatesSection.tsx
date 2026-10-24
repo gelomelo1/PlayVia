@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import type {
   GameDetailsDto,
   ServerDefinitionSummaryDto,
 } from '../../api/generated/models'
 import { useAuthStore } from '../../contexts/auth-store'
-import { useRequireLogin } from '../../hooks/use-require-login'
-import { ServerDefinitionCard } from './ServerDefinitionCard'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
+import { ServerDefinitionCard } from '../Common/ServerDefinitionCard'
 
 interface DeploymentTemplatesSectionProps {
   game: GameDetailsDto
@@ -18,9 +18,8 @@ export function DeploymentTemplatesSection({
   definitions,
 }: DeploymentTemplatesSectionProps) {
   const { user } = useAuthStore()
-  const location = useLocation()
   const navigate = useNavigate()
-  const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
   const [selectedGameVersion, setSelectedGameVersion] = useState('')
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const availableTags = [
@@ -40,14 +39,9 @@ export function DeploymentTemplatesSection({
   }
 
   const handleNavigateToCreateServer = (definitionId: string) => {
-    if (!requireLogin(location.pathname + location.search)) {
-      return
-    }
-
-    navigate('/my-servers', {
-      state: {
-        createServer: { gameId: game.id, serverDefinitionId: definitionId },
-      },
+    navigateToCreateServer({
+      gameId: game.id,
+      serverDefinitionId: definitionId,
     })
   }
 
@@ -152,8 +146,14 @@ export function DeploymentTemplatesSection({
               key={definition.id}
               isAuthenticated={!!user}
               serverDefinition={definition}
+              versionCount={definition.publishedVersionsCount}
+              deployable={
+                definition.status === 'published' &&
+                definition.publishedVersionsCount > 0
+              }
+              actionLabel="Create Server"
               onView={handleNavigateToDefinition}
-              onCreate={handleNavigateToCreateServer}
+              onAction={handleNavigateToCreateServer}
             />
           ))
         ) : (

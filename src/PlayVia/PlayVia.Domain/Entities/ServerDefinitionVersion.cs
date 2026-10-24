@@ -19,10 +19,9 @@ public sealed class ServerDefinitionVersion : Entity
     public string UserManifestJson { get; set; } = "{}";
     public string? ResolvedManifestJson { get; set; }
 
-    public Guid? ArtifactId { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
 
     public ServerDefinition ServerDefinition { get; set; } = null!;
-    public Artifact? Artifact { get; set; }
+    public ICollection<ServerDefinitionVersionFile> Files { get; set; } = [];
     public ICollection<ServerInstance> ServerInstances { get; set; } = [];
 }

@@ -23,6 +23,12 @@ public sealed class PlayViaDbContext(
 
     public DbSet<Artifact> Artifacts => Set<Artifact>();
 
+    public DbSet<ServerDefinitionVersionFile> ServerDefinitionVersionFiles
+        => Set<ServerDefinitionVersionFile>();
+
+    public DbSet<VersionUploadOperation> VersionUploadOperations
+        => Set<VersionUploadOperation>();
+
     public DbSet<DeploymentTarget> DeploymentTargets
         => Set<DeploymentTarget>();
 

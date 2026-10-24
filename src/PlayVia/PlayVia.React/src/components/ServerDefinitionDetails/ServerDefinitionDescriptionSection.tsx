@@ -1,7 +1,6 @@
-import { useLocation, useNavigate } from 'react-router'
 import type { ServerDefinitionDetailsDto } from '../../api/generated/models'
-import { useRequireLogin } from '../../hooks/use-require-login'
 import { useAuthStore } from '../../contexts/auth-store'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
 
 interface ServerDefinitionDescriptionSectionProps {
   serverDefinition: ServerDefinitionDetailsDto
@@ -11,25 +10,15 @@ export function ServerDefinitionDescriptionSection({
   serverDefinition,
 }: ServerDefinitionDescriptionSectionProps) {
   const user = useAuthStore((state) => state.user)
-  const location = useLocation()
-  const navigate = useNavigate()
-  const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
   const deployable = serverDefinition.versions.some(
     (version) => version.isDeployable,
   )
 
   const handleCreateServer = () => {
-    if (!requireLogin(location.pathname + location.search)) {
-      return
-    }
-
-    navigate('/my-servers', {
-      state: {
-        createServer: {
-          gameId: serverDefinition.gameId,
-          serverDefinitionId: serverDefinition.id,
-        },
-      },
+    navigateToCreateServer({
+      gameId: serverDefinition.gameId,
+      serverDefinitionId: serverDefinition.id,
     })
   }
 

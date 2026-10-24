@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useGetApiGames } from '../../api/generated'
-import { useRequireLogin } from '../../hooks/use-require-login'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
 import GameCard from './GameCard'
 import { useNavigate } from 'react-router'
 
@@ -8,7 +8,7 @@ const GRID_CLASSES =
   'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4'
 
 export function LibrarySection() {
-  const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [activeGenre, setActiveGenre] = useState('All')
@@ -50,11 +50,7 @@ export function LibrarySection() {
   }, [games, search, activeGenre, sort])
 
   const handleCreateServer = (gameId: string) => {
-    const destination = `/games/${gameId}`
-    if (!requireLogin(destination)) {
-      return
-    }
-    navigate(destination)
+    navigateToCreateServer({ gameId })
   }
 
   const handleSelectGame = (gameId: string) => {

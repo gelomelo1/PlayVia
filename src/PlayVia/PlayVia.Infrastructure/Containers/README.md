@@ -1,0 +1,12 @@
+# Containers
+
+Containers implement the application-owned `IContainerRuntime` with local
+Docker Compose. `DockerComposeRuntime` runs Docker with argument lists and a
+scrubbed environment, validates the effective configuration from
+`docker compose config`, starts a uniquely named project from a hardened copy,
+evaluates readiness probes, and always removes only that project.
+`ComposeSourceInspector` rejects `include`, `extends` and `env_file` in the raw
+YAML, and `ComposeSecurityPolicy` rejects host-affecting settings and enforces
+loopback ports, resource limits, logging and labels. `ContainerRuntimeOptions`
+binds the `ContainerRuntime` section; `ProcessRunner` executes external
+processes. Docker-specific code stays in this folder.

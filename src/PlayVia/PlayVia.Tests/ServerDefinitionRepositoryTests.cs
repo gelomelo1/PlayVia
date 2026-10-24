@@ -12,6 +12,79 @@ namespace PlayVia.Tests;
 public sealed class ServerDefinitionRepositoryTests
 {
     [Fact]
+    public async Task CreateServerQueriesReturnOnlyRelatedSelectableVersions()
+    {
+        var options = new DbContextOptionsBuilder<PlayViaDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        await using var database = new PlayViaDbContext(options);
+        var game = new Game { ExternalGameId = "123" };
+        var owner = new ApplicationUser
+        {
+            DisplayName = "Definition Owner",
+            NormalizedDisplayName = "DEFINITION OWNER"
+        };
+        var definition = new ServerDefinition
+        {
+            Game = game,
+            OwnerUser = owner,
+            Name = "Public definition",
+            Status = ServerDefinitionStatus.Published,
+            Visibility = ServerDefinitionVisibility.Public
+        };
+        var selectableVersion = CreateVersion(
+            definition,
+            "1.0.0",
+            DateTimeOffset.UtcNow,
+            "Release notes");
+        selectableVersion.UserManifestJson = """{"fields":[]}""";
+        var draftVersion = CreateVersion(
+            definition,
+            "2.0.0",
+            DateTimeOffset.UtcNow.AddDays(1),
+            "Draft");
+        draftVersion.Status = ServerDefinitionVersionStatus.Draft;
+        database.Games.Add(game);
+        database.Users.Add(owner);
+        database.ServerDefinitions.Add(definition);
+        database.ServerDefinitionVersions.AddRange(
+            selectableVersion,
+            draftVersion);
+        await database.SaveChangesAsync();
+        var repository = new ServerDefinitionRepository(database);
+
+        var definitionData = await repository.GetCreateServerDataByDefinitionAsync(
+            game.Id,
+            definition.Id,
+            CancellationToken.None);
+        var versionData = await repository.GetCreateServerDataByVersionAsync(
+            game.Id,
+            definition.Id,
+            selectableVersion.Id,
+            CancellationToken.None);
+
+        Assert.NotNull(definitionData);
+        Assert.NotNull(versionData);
+        var returnedDefinition = Assert.Single(definitionData.ServerDefinitions);
+        Assert.Equal(
+            [selectableVersion.Id],
+            returnedDefinition.Versions.Select(version => version.Id));
+        Assert.Equal(
+            """{"fields":[]}""",
+            Assert.Single(Assert.Single(versionData.ServerDefinitions).Versions)
+                .UserManifestJson);
+        Assert.Null(await repository.GetCreateServerDataByDefinitionAsync(
+            Guid.NewGuid(),
+            definition.Id,
+            CancellationToken.None));
+        Assert.Null(await repository.GetCreateServerDataByVersionAsync(
+            game.Id,
+            definition.Id,
+            draftVersion.Id,
+            CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ReturnsOnlyPublishedDeployableVersionsInNewestFirstOrder()
     {
         var options = new DbContextOptionsBuilder<PlayViaDbContext>()
@@ -210,7 +283,7 @@ public sealed class ServerDefinitionRepositoryTests
             Version = version,
             ChangeNotes = description,
             Status = ServerDefinitionVersionStatus.Published,
-            ArtifactId = Guid.NewGuid(),
+            Files = TestVersionFiles.Single(),
             PublishedAt = publishedAt,
             ResolvedManifestJson = """{"ready":true}""",
             Tags = tags.ToList()
@@ -227,6 +300,19 @@ public sealed class ServerDefinitionRepositoryTests
                 definition?.GameId == gameId && definition.Id == serverDefinitionId
                     ? definition
                     : null);
+
+        public Task<CreateServerGameEntry?> GetCreateServerDataByDefinitionAsync(
+            Guid gameId,
+            Guid serverDefinitionId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<CreateServerGameEntry?>(null);
+
+        public Task<CreateServerGameEntry?> GetCreateServerDataByVersionAsync(
+            Guid gameId,
+            Guid serverDefinitionId,
+            Guid versionId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<CreateServerGameEntry?>(null);
     }
 
     private sealed class TestGameProvider(

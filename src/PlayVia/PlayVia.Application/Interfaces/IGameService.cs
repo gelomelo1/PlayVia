@@ -10,4 +10,8 @@ public interface IGameService
     Task<GameDetailsDto?> GetDetailsByIdAsync(
         Guid id,
         CancellationToken cancellationToken);
+
+    Task<CreateServerWithGameDto?> GetCreateServerDataAsync(
+        Guid gameId,
+        CancellationToken cancellationToken);
 }

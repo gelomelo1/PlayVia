@@ -17,7 +17,12 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { ProblemDetails, ServerDefinitionDetailsDto } from '../models'
+import type {
+  CreateServerWithDefinitionDto,
+  CreateServerWithVersionDto,
+  ProblemDetails,
+  ServerDefinitionDetailsDto,
+} from '../models'
 
 import { customInstance } from '../../axios-client'
 
@@ -279,6 +284,544 @@ export function useGetApiGamesGameIdServerDefinitionsServerDefinitionId<
     getGetApiGamesGameIdServerDefinitionsServerDefinitionIdQueryOptions(
       gameId,
       serverDefinitionId,
+      options,
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate = (
+  gameId: string,
+  serverDefinitionId: string,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<CreateServerWithDefinitionDto>(
+    {
+      url: `/api/games/${gameId}/server-definitions/${serverDefinitionId}/create`,
+      method: 'GET',
+      signal,
+    },
+    options,
+  )
+}
+
+export const getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateQueryKey =
+  (gameId: string, serverDefinitionId: string) => {
+    return [
+      `/api/games/${gameId}/server-definitions/${serverDefinitionId}/create`,
+    ] as const
+  }
+
+export const getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+      >
+    >,
+    TError = ProblemDetails,
+  >(
+    gameId: string,
+    serverDefinitionId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+            >
+          >,
+          TError,
+          TData
+        >
+      >
+      request?: SecondParameter<typeof customInstance>
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {}
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateQueryKey(
+        gameId,
+        serverDefinitionId,
+      )
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+        >
+      >
+    > = ({ signal }) =>
+      getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate(
+        gameId,
+        serverDefinitionId,
+        requestOptions,
+        signal,
+      )
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        gameId !== null &&
+        gameId !== undefined &&
+        serverDefinitionId !== null &&
+        serverDefinitionId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> }
+  }
+
+export type GetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+      >
+    >
+  >
+export type GetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateQueryError =
+  ProblemDetails
+
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreate<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+            >
+          >
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreate<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+            >
+          >
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreate<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreate<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreate
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+} {
+  const queryOptions =
+    getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateQueryOptions(
+      gameId,
+      serverDefinitionId,
+      options,
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId =
+  (
+    gameId: string,
+    serverDefinitionId: string,
+    versionId: string,
+    options?: SecondParameter<typeof customInstance>,
+    signal?: AbortSignal,
+  ) => {
+    return customInstance<CreateServerWithVersionDto>(
+      {
+        url: `/api/games/${gameId}/server-definitions/${serverDefinitionId}/create/${versionId}`,
+        method: 'GET',
+        signal,
+      },
+      options,
+    )
+  }
+
+export const getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionIdQueryKey =
+  (gameId: string, serverDefinitionId: string, versionId: string) => {
+    return [
+      `/api/games/${gameId}/server-definitions/${serverDefinitionId}/create/${versionId}`,
+    ] as const
+  }
+
+export const getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionIdQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+      >
+    >,
+    TError = ProblemDetails,
+  >(
+    gameId: string,
+    serverDefinitionId: string,
+    versionId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+            >
+          >,
+          TError,
+          TData
+        >
+      >
+      request?: SecondParameter<typeof customInstance>
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {}
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionIdQueryKey(
+        gameId,
+        serverDefinitionId,
+        versionId,
+      )
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+        >
+      >
+    > = ({ signal }) =>
+      getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId(
+        gameId,
+        serverDefinitionId,
+        versionId,
+        requestOptions,
+        signal,
+      )
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        gameId !== null &&
+        gameId !== undefined &&
+        serverDefinitionId !== null &&
+        serverDefinitionId !== undefined &&
+        versionId !== null &&
+        versionId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> }
+  }
+
+export type GetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionIdQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+      >
+    >
+  >
+export type GetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionIdQueryError =
+  ProblemDetails
+
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  versionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+            >
+          >
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  versionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+            >
+          >
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  versionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+
+export function useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId<
+  TData = Awaited<
+    ReturnType<
+      typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+    >
+  >,
+  TError = ProblemDetails,
+>(
+  gameId: string,
+  serverDefinitionId: string,
+  versionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+} {
+  const queryOptions =
+    getGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionIdQueryOptions(
+      gameId,
+      serverDefinitionId,
+      versionId,
       options,
     )
 

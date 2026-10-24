@@ -1,7 +1,6 @@
-import { useLocation, useNavigate } from 'react-router'
 import type { GameDetailsDto } from '../../api/generated/models'
 import { useAuthStore } from '../../contexts/auth-store'
-import { useRequireLogin } from '../../hooks/use-require-login'
+import { useCreateServerNavigation } from '../../hooks/use-create-server-navigation'
 
 interface GameDescriptionSectionProps {
   game: GameDetailsDto
@@ -9,23 +8,7 @@ interface GameDescriptionSectionProps {
 
 export function GameDescriptionSection({ game }: GameDescriptionSectionProps) {
   const { user } = useAuthStore()
-  const location = useLocation()
-  const navigate = useNavigate()
-  const requireLogin = useRequireLogin()
-
-  const handleCreateServer = (gameId: string) => {
-    if (!requireLogin(location.pathname)) {
-      return
-    }
-
-    const definitions = document.getElementById('server-definitions')
-    if (definitions) {
-      definitions.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      return
-    }
-
-    navigate(`/games/${gameId}#server-definitions`)
-  }
+  const navigateToCreateServer = useCreateServerNavigation()
 
   return (
     <section className="relative rounded-xl overflow-hidden border border-border bg-card min-h-72 mb-8">
@@ -86,7 +69,7 @@ export function GameDescriptionSection({ game }: GameDescriptionSectionProps) {
           </div>
         </div>
         <button
-          onClick={() => handleCreateServer(game.id)}
+          onClick={() => navigateToCreateServer({ gameId: game.id })}
           title={!user ? 'Log in to create a server' : undefined}
           className={`flex-shrink-0 px-5 py-2.5 rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition-colors shadow-primary/25
             ${

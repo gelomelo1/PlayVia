@@ -1,8 +1,8 @@
 # PlayVia Business Logic
 
-Last updated: 2026-10-01
+Last updated: 2026-10-24
 
-Status: design baseline and implementation guide. This document describes intended behavior; it does not claim that the services, authentication endpoints, agent, or workflows already exist.
+Status: design baseline and implementation guide, with one implemented subsystem. The server-definition-version upload and validation pipeline (manifest field-ID tokens, safe ZIP processing, content-addressed storage, Docker Compose smoke test, transactional save, and upload status reporting) is implemented in the Application and Infrastructure layers; sections 5, 6, and 7 describe its actual behavior. The rest of this document, including the agent, execution workflows, quotas, and the remaining services, is the intended design and is not claimed to exist. Where a section mixes both, the text marks what is **implemented** and what is **planned**. In particular, there is no upload HTTP endpoint or UI yet, no scheduled storage cleanup job, and only local-filesystem storage and a Docker Compose runtime exist (behind replaceable interfaces).
 
 ## 1. Purpose and scope
 
@@ -10,40 +10,42 @@ PlayVia lets users select a game-server definition, choose a specific published 
 
 The first-semester database foundation contains ASP.NET Identity and the following business entities:
 
-| Entity | Responsibility |
-| --- | --- |
-| `Game` | Reference to an external game catalog entry. |
-| `ServerDefinition` | General description, ownership, visibility, and lifecycle of a server offering. |
-| `ServerDefinitionVersion` | A particular deployment contract, with its manifests and artifact reference. |
-| `Artifact` | Metadata for an immutable package stored outside the relational database. |
-| `DeploymentTarget` | A concrete execution environment assigned to a user. |
-| `Agent` | Registered software responsible for executing operations on a target. |
-| `ServerInstance` | A user's configured server, pinned to a definition version and target. |
-| `ServerOperation` | A durable record of an asynchronous action and its outcome. |
-| `Secret` | An encrypted user-owned credential or other sensitive value. |
+| Entity                        | Responsibility                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `Game`                        | Reference to an external game catalog entry.                                                                      |
+| `ServerDefinition`            | General description, ownership, visibility, and lifecycle of a server offering.                                   |
+| `ServerDefinitionVersion`     | A particular deployment contract: its manifests and (through file mappings) the package files it deploys.         |
+| `ServerDefinitionVersionFile` | One logical file of a version: a normalized package-relative path pointing at a shared `Artifact`.                |
+| `Artifact`                    | Globally shared, immutable content of one file, identified by SHA-256 and stored outside the relational database. |
+| `VersionUploadOperation`      | A durable record of one version upload's stage, outcome, and safe issues; separate from `ServerOperation`.        |
+| `DeploymentTarget`            | A concrete execution environment assigned to a user.                                                              |
+| `Agent`                       | Registered software responsible for executing operations on a target.                                             |
+| `ServerInstance`              | A user's configured server, pinned to a definition version and target.                                            |
+| `ServerOperation`             | A durable record of an asynchronous action and its outcome.                                                       |
+| `Secret`                      | An encrypted user-owned credential or other sensitive value.                                                      |
 
-There are no separate input, binding, or configuration-value tables in this baseline. Manifests and instance configuration are JSONB documents.
+There are no separate input, token-binding, or configuration-value tables in this baseline. Manifests and instance configuration are JSONB documents. The upload pipeline's `ServerDefinitionVersionFile` and `VersionUploadOperation` tables were added by the `AddVersionUploadPipeline` migration, which also removed `ServerDefinitionVersion.ArtifactId`.
 
 The schema prepares for Local, BYOC, and PlayVia-hosted execution. Having these enum values does not mean cloud provisioning, hosted infrastructure, payments, or community publishing are implemented in semester one.
 
 ### Decision status
 
-The core decisions carried forward from the schema discussion are external game IDs, separate definitions and versions, exact version references, JSONB manifests, editable change notes, retained references for existing instances, and immutable package content with hash-based deduplication.
+The core decisions carried forward from the schema discussion are external game IDs, separate definitions and versions, exact version references, JSONB manifests, editable change notes, retained references for existing instances, and immutable content with hash-based deduplication. The upload pipeline has since decided and implemented: the manifest `fields` schema and the `{{playvia.identifier}}` token syntax (section 6), per-file global content deduplication by SHA-256 with per-version file mappings, the default upload limits (section 7), and the transactional model between blob storage and the database.
 
-The detailed state meanings and execution policies below are the proposed implementation baseline. Numerical quotas, retry limits, heartbeat intervals, and the final manifest JSON schema remain to be defined. Section 19 lists the outstanding decisions explicitly.
+The detailed state meanings and execution policies for instances, targets, agents, and operations below are the proposed implementation baseline. Per-user quotas, retry limits, and heartbeat intervals remain to be defined. Section 19 lists the outstanding decisions explicitly.
 
 ## 2. Ownership, authorization, and audit
 
 `ApplicationUser` uses ASP.NET Identity with GUID user IDs. Domain entities carry user IDs without inheriting from Identity types. Identity persistence and user management belong to Infrastructure.
 
-| Field | Meaning |
-| --- | --- |
-| `OwnerUserId` | User whose resource this is; the primary ownership boundary. |
-| `CreatedByUserId` | User who created the database record. |
-| `UpdatedByUserId` | User who most recently modified the database record. |
-| `CreatedAt` | UTC creation timestamp. |
-| `UpdatedAt` | UTC timestamp of the latest update; initially null. |
-| `RowVersion` | Optimistic concurrency token mapped to PostgreSQL `xmin`. |
+| Field             | Meaning                                                      |
+| ----------------- | ------------------------------------------------------------ |
+| `OwnerUserId`     | User whose resource this is; the primary ownership boundary. |
+| `CreatedByUserId` | User who created the database record.                        |
+| `UpdatedByUserId` | User who most recently modified the database record.         |
+| `CreatedAt`       | UTC creation timestamp.                                      |
+| `UpdatedAt`       | UTC timestamp of the latest update; initially null.          |
+| `RowVersion`      | Optimistic concurrency token mapped to PostgreSQL `xmin`.    |
 
 Ownership and authorship are different. An administrator can modify another user's instance without becoming its owner. Shared entities such as games and artifacts do not have an `OwnerUserId` simply because someone created their records.
 
@@ -68,7 +70,7 @@ These fields provide creation attribution and the latest modification, not a com
 
 A game stores an internal ID, `ExternalProvider`, `ExternalGameId`, and `IsActive`. Names, descriptions, and images come from the external catalog; they are not authoritative duplicated columns in this baseline.
 
-The external provider/ID pair must be unique. Catalog outages must not prevent an existing server from starting or stopping: execution depends on the pinned version, resolved manifest, and artifact, not on a fresh catalog request.
+The external provider/ID pair must be unique. Catalog outages must not prevent an existing server from starting or stopping: execution depends on the pinned version, resolved manifest, and file contents, not on a fresh catalog request.
 
 `IsActive = false` hides or disables the game for new instance creation. It does not delete definitions, invalidate pinned versions, or stop existing instances. Do not apply a global active-game query filter that hides dependencies of existing servers.
 
@@ -82,110 +84,376 @@ The slug is unique within its owner's definitions. Normalize it before saving. R
 
 ### Publisher type
 
-| Value | Meaning |
-| --- | --- |
-| `Platform` | Definition maintained by authorized PlayVia administrators or a platform account. |
-| `Community` | Definition maintained by its user creator. |
+| Value       | Meaning                                                                           |
+| ----------- | --------------------------------------------------------------------------------- |
+| `Platform`  | Definition maintained by authorized PlayVia administrators or a platform account. |
+| `Community` | Definition maintained by its user creator.                                        |
 
 Users cannot grant themselves platform-publisher privileges by submitting an enum value.
 
 ### Visibility
 
-| Value | Intended behavior |
-| --- | --- |
-| `Private` | Owner and authorized administrators can access and use it. |
+| Value      | Intended behavior                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------- |
+| `Private`  | Owner and authorized administrators can access and use it.                                            |
 | `Unlisted` | Not included in public browsing; accessible through its link subject to publication and access rules. |
-| `Public` | Discoverable in the public catalog when published. |
+| `Public`   | Discoverable in the public catalog when published.                                                    |
 
 Visibility is independent of status. Public draft content is not automatically published. Knowing an ID or link does not bypass authentication, ownership checks, or lifecycle checks. Sharing never grants permission to use another person's deployment target or secrets.
 
 ### Definition status
 
-| Value | Meaning | New instances |
-| --- | --- | --- |
-| `Draft` | Work in progress; not an available deployment offering. | Blocked. |
-| `Published` | Available offering with an eligible published version. | Allowed when other checks pass. |
-| `Deprecated` | No longer recommended or offered for new servers. | Blocked. |
-| `Archived` | Retired by its creator; removed from active-definition usage. | Blocked. |
+| Value        | Meaning                                                       | New instances                   |
+| ------------ | ------------------------------------------------------------- | ------------------------------- |
+| `Draft`      | Work in progress; not an available deployment offering.       | Blocked.                        |
+| `Published`  | Available offering with an eligible published version.        | Allowed when other checks pass. |
+| `Deprecated` | No longer recommended or offered for new servers.             | Blocked.                        |
+| `Archived`   | Retired by its creator; removed from active-definition usage. | Blocked.                        |
 
 Deprecating or archiving a definition does not modify or remove the runtime resources of its existing instances.
 
 ## 5. Definition versions and publishing
 
-Each version contains a version label, editable change notes, manifest schema version, lifecycle status, user manifest, resolved manifest, artifact reference, and publication time. Version labels are unique within their definition.
+Each version contains a version label, editable change notes, tags, manifest schema version, lifecycle status, user manifest, resolved manifest, a set of file mappings (`ServerDefinitionVersionFile`: normalized package-relative path -> shared `Artifact` content), and publication time. Version labels are unique within their definition. There is no single package artifact reference on a version.
 
-| Version status | Meaning |
-| --- | --- |
-| `Draft` | Deployment content is being authored or validated. |
-| `Published` | Deployment content is validated and frozen; eligible for new instances if the definition is also published. |
-| `Deprecated` | Excluded from new instance creation; existing instances retain it. |
-| `Archived` | Retired version, retained as necessary for existing references. |
+| Version status | Meaning                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Draft`        | Deployment content is being authored or validated.                                                          |
+| `Published`    | Deployment content is validated and frozen; eligible for new instances if the definition is also published. |
+| `Deprecated`   | Excluded from new instance creation; existing instances retain it.                                          |
+| `Archived`     | Retired version, retained as necessary for existing references.                                             |
 
 Publishing must:
 
 1. Verify the actor can publish this definition and has available quota.
 2. Validate the user manifest against its declared schema version.
-3. Resolve and validate runtime bindings, templates, referenced paths, and required deployment content.
-4. Store or reuse a verified immutable artifact.
-5. Save the resolved manifest, artifact reference, publication time, and published status together.
+3. Resolve and validate runtime tokens, templates, referenced paths, and required deployment content.
+4. Smoke-test the rendered package, then store or reuse verified immutable file content.
+5. Save the user manifest, resolved manifest, file mappings, publication time, and published status together.
 
-A version must not be published with a missing resolved manifest or missing artifact. Uploading a package alone is not publication. If external upload succeeds but publication fails, the unreferenced package is a cleanup candidate after the relevant safety period.
+A version must not be published with a missing resolved manifest or missing file content. Uploading a package alone is not publication. If external storage succeeds but the database save fails, the unreferenced blobs are removed by compensation or reclaimed later (section 7).
 
-After publication, freeze `ServerDefinitionId`, `Version`, `ManifestSchemaVersion`, `UserManifestJson`, `ResolvedManifestJson`, `ArtifactId`, and `PublishedAt`. A published version cannot return to draft to bypass this rule. Create a new version for deployment changes.
+**Implemented:** the version upload pipeline (section 7) performs steps 2-5 for a single upload request and saves the version in one database transaction. The request's `PublishOnSuccess` flag decides the saved status: `true` saves the version as `Published` with `PublishedAt` set (and a newly created definition as `Published`), `false` saves a `Draft`. Nothing is saved when any pipeline stage fails, so a version is never published with a missing resolved manifest or missing files. **Planned:** the separate publish/restore workflow for existing drafts, per-user quota checks (step 1), and authorization beyond "the uploader owns the target definition". The upload target must be a definition owned by the uploading user; another owner's definition is reported exactly like a missing one.
 
-`ChangeNotes` remain editable and do not change the artifact hash. Lifecycle status can change through authorized retirement or restoration workflows; restoring availability must re-check publication requirements and quotas.
+After publication, freeze `ServerDefinitionId`, `Version`, `ManifestSchemaVersion`, `UserManifestJson`, `ResolvedManifestJson`, the version's file mappings (`ServerDefinitionVersionFile` rows and the content they reference), and `PublishedAt`. A published version cannot return to draft to bypass this rule. Create a new version for deployment changes.
 
-The initial entity setters and mappings do not enforce this whole workflow automatically. Add controlled domain/service operations and appropriate database safeguards as publishing is implemented.
+`ChangeNotes` remain editable and do not change any file's hash. Lifecycle status can change through authorized retirement or restoration workflows; restoring availability must re-check publication requirements and quotas.
+
+The entity setters and mappings do not enforce the whole freezing workflow automatically. Add controlled domain/service operations and appropriate database safeguards as the publish and edit workflows are implemented.
 
 ## 6. Manifests and configuration
 
-| Document | Purpose | Mutability |
-| --- | --- | --- |
-| `UserManifestJson` | Author-facing declaration of inputs, types, defaults, validation, and UI metadata. | Editable in draft; frozen after publication. |
-| `ResolvedManifestJson` | Execution contract resolving those inputs to runtime bindings and package content. | Generated/validated before publication; frozen afterward. |
-| Instance `ConfigurationJson` | User-selected values for a specific server instance. | Editable through the configuration workflow. |
-| Target `ConfigurationJson` | Non-secret target settings required for the execution adapter. | Controlled target updates. |
-| `RuntimeMetadataJson` | Agent-reported runtime details, such as assigned ports or execution metadata. | Updated from authorized reports. |
+| Document                     | Purpose                                                                                                                                         | Mutability                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `UserManifestJson`           | Author-facing declaration of inputs, types, defaults, validation, and UI metadata.                                                              | Editable in draft; frozen after publication.                |
+| `ResolvedManifestJson`       | Execution contract: which package files contain tokens for which fields, generated from the validated manifest and the actual archive contents. | Generated by the upload pipeline; frozen after publication. |
+| Instance `ConfigurationJson` | User-selected values for a specific server instance.                                                                                            | Editable through the configuration workflow.                |
+| Target `ConfigurationJson`   | Non-secret target settings required for the execution adapter.                                                                                  | Controlled target updates.                                  |
+| `RuntimeMetadataJson`        | Agent-reported runtime details, such as assigned ports or execution metadata.                                                                   | Updated from authorized reports.                            |
 
-Manifests must define which input keys are valid, their types, required/default values, bounds, and secret-reference handling. Runtime bindings may map values to environment variables, arguments, template files, or another supported execution mechanism.
+Manifests must define which input keys are valid, their types, required/default values, bounds, and secret-reference handling. **Implemented:** the only runtime value-substitution mechanism is a PlayVia file token inside a text file of the package (see "PlayVia file tokens" below). Other mechanisms, such as arguments or per-instance environment-variable injection, are not implemented and would need an explicit manifest design.
 
-The browser supplies input values. It cannot supply arbitrary resolved bindings, scripts, container instructions, or storage paths as a substitute for the published execution contract.
+The browser supplies input values. It cannot supply arbitrary resolved token maps, scripts, container instructions, or storage paths as a substitute for the published execution contract.
 
-The application validates inputs against the instance's pinned version, rejects unsupported keys, and constructs a validated execution payload. JSONB guarantees valid JSON syntax; it does not guarantee a valid PlayVia manifest or valid business configuration.
+For the current Create Server configuration UI, `UserManifestJson` is a JSON
+object with a `fields` array. Each field requires a unique non-empty `id`,
+`label`, `section`, a supported `type`, and a correctly typed `default`.
+Supported UI types are `text`, `number`, `checkbox`, `select`, `radio`,
+`slider`, `textarea`, `multi-select`, `autocomplete`, and `multi-autocomplete`.
+`select`, `radio`, and `autocomplete` values are one option value;
+`multi-select` and `multi-autocomplete` values are arrays of option values.
+These types require a non-empty `options` array of
+`{ "label": string, "value": string | number }` objects, with unique values;
+each required choice default must be present in the options. Optional select,
+radio, and autocomplete fields may use an empty-string default to start
+unselected; each field may set `required` to `false`, and it defaults to `true`. Required text,
+textarea, and number fields need a non-empty value; select/autocomplete fields
+need a valid selection and multi-choice fields need at least one. Boolean fields
+are satisfied by either `true` or `false`. Optional fields may be empty or
+unselected, in which case regex, numeric range, and option-membership checks are
+skipped. `requiredErrorMessage` optionally customizes missing-value errors.
+Numeric fields may declare `min`, `max`, and positive `step` constraints.
+`minErrorMessage` and `maxErrorMessage` optionally provide user-facing range
+errors. Text and textarea fields may declare a compilable `regex` pattern and
+optional `regexErrorMessage`. The backend compiles and evaluates patterns with a bounded
+match timeout. `placeholder` and `hint` are optional strings. A malformed or
+missing manifest yields no configuration fields and an explicit unavailable
+warning; the API does not fabricate defaults or inputs. The Create Server
+mapping and the upload pipeline use the same parser (`UserManifestParser`), so
+one rule set defines a valid manifest.
 
-Initially keep each input change deterministic and versioned. Apply defaults using a documented rule rather than having the browser, API, and agent each invent their own interpretation. Exact input schemas and binding kinds are outstanding design items.
+Example (the optional `schemaVersion` is described below):
+
+```json
+{
+  "schemaVersion": 1,
+  "fields": [
+    {
+      "id": "max-players",
+      "label": "Maximum players",
+      "type": "slider",
+      "default": 20,
+      "section": "Gameplay",
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "hint": "Maximum simultaneous players"
+    }
+  ]
+}
+```
+
+The wizard validates every field against the selected version's parsed manifest and blocks progression while any field is invalid; the upload pipeline applies the same required, regex, range, and option rules to submitted smoke-test values and rejects invalid configurations. A persisted server-instance configuration endpoint and execution payload are planned. JSONB guarantees valid JSON syntax; it does not guarantee a valid PlayVia manifest or valid business configuration.
+
+Initially keep each input change deterministic and versioned. Apply defaults using a documented rule rather than having the browser, API, and agent each invent their own interpretation. The token rules below define how a field's value reaches package files; they are validated at upload time and exercised with test values during the smoke test. Applying a real user's configuration to a deployed server instance is **planned** and is not implemented.
+
+### Manifest schema (version 1)
+
+| Property        | Required | Meaning                                                                                                        |
+| --------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `fields`        | Yes      | The UI schema described above, unchanged. At most 200 fields (`MaxManifestFields`).                            |
+| `schemaVersion` | No       | Only `1` is accepted; any other value is an error. When omitted, version 1 is assumed.                         |
+The manifest accepts only `fields` and optional `schemaVersion`; a `bindings` property (or any other unknown manifest property) is rejected. Field IDs must be a letter followed by letters, digits, `_`, or `-`, so every valid field ID can be used in the token grammar. The complete `playvia.<fieldId>` identifier is limited to 100 characters. Duplicate field IDs are rejected. The manifest itself may not exceed 1 MiB. `requiredErrorMessage`, `regexErrorMessage`, `minErrorMessage`, and `maxErrorMessage` are optional; when supplied, the violated rule surfaces that message. Regex matching uses a 100 ms backend timeout.
+
+### PlayVia file tokens
+
+PlayVia substitutes declared input values into text files of a package using the token `{{playvia.identifier}}`. For example, a Compose file may contain `SERVER_NAME: "{{playvia.server-name}}"`. The `playvia.` namespace distinguishes PlayVia tokens from Docker Compose `${VARIABLE}` interpolation, but `{{...}}` is also used by some template engines, so it is a PlayVia convention and not a universally collision-free syntax. The single authoritative grammar is `PlayViaTokenSyntax` in the Application layer.
+
+Grammar and matching:
+
+- `token = "{{" identifier "}}"` and `identifier = "playvia." name`, where `name` is one ASCII letter followed by ASCII letters, digits, `_`, or `-`. An identifier is at most 100 characters.
+- Matching is case-sensitive, allows no whitespace anywhere in the token, and does not support nested braces.
+- Tokens are implicitly bound by field ID: `{{playvia.max-players}}` uses the field whose ID is `max-players`. Tokens are never discovered from environment variables.
+- An unescaped, well-formed token whose field ID is not declared is a validation error. The message tells the author to declare a field with that ID or escape the token as `\{{playvia.name}}` if it is literal text.
+- A malformed PlayVia-shaped token is a validation error, not a silent literal: wrong letter case (`{{PlayVia.x}}`), whitespace after `{{`, an invalid identifier, or a missing closing `}}`.
+- Fields need not be used as tokens in any package file. An unused field remains valid and has no discovered token occurrences.
+- A package file that contains token syntax (valid or malformed) must be UTF-8 text without NUL bytes. Token syntax in a non-UTF-8 or NUL-containing (binary) file is a validation error because it cannot be rendered safely. Binary files without token syntax are accepted and are never modified.
+
+Escaping:
+
+- Exactly one backslash immediately before `{{playvia.` makes the token literal text. During rendering the single backslash is removed and the literal `{{playvia.x}}` stays, so `\{{playvia.x}}` renders as `{{playvia.x}}`.
+- Only that one backslash is consumed; other backslashes are untouched. `\\{{playvia.x}}` therefore renders as `\{{playvia.x}}` and is still literal (the backslash directly before the braces is the escape character).
+- **Limitation:** a real token that is directly preceded by a literal backslash cannot be expressed, because that backslash is always read as an escape. Separate them with other text if a backslash must precede a substituted value.
+
+Rendering and substitution values:
+
+- The scanner and renderer are plain-text, byte-aware routines, not a template engine. They evaluate nothing, perform no recursion, and never re-expand a substituted value. Substituted values are inserted literally.
+- Environment variables are not a PlayVia token target, and PlayVia does not discover environment-variable tokens (for example `MAX_PLAYERS` or `${VAR}`). Docker Compose `${VAR}` interpolation remains a Docker concern. During validation and the smoke test it is evaluated with a scrubbed environment (section 7), and a package that needs a value from PlayVia must use a field-ID token instead.
+- Values are inserted without destination-format escaping. Text values reject control characters (`textarea` additionally permits line breaks and tabs) and may have at most 4096 characters (`MaxTokenValueLength`). Escaping a user-supplied value for its destination format (for example YAML or a properties file) when a real instance is deployed is **planned** and still an open decision.
+
+### Resolved manifest
+
+`ResolvedManifestJson` is generated by the upload pipeline from the validated manifest and the actual archive contents. It is never accepted from the client. It records the discovered token occurrences for each field and contains no smoke-test values, secrets, absolute paths, or hashes. JSON uses camelCase property names:
+
+```json
+{
+  "schemaVersion": 1,
+  "composeFile": "docker-compose.yml",
+  "tokenSyntax": "{{playvia.<name>}}",
+  "escapeSyntax": "\\{{playvia.<name>}}",
+  "fields": [
+    {
+      "id": "max-players",
+      "fieldType": "slider",
+      "files": [
+        {
+          "path": "docker-compose.yml",
+          "occurrences": [{ "line": 13, "column": 21 }]
+        }
+      ]
+    }
+  ],
+  "templateFiles": ["docker-compose.yml"]
+}
+```
+
+Paths are package-relative, normalized, `/`-separated, NFC, and contain no `.` or `..` segments. Fields follow the manifest's order, including fields with no token occurrences; files are sorted by path and occurrences by position. `line` and `column` are 1-based (columns count UTF-8 characters). `templateFiles` is the sorted set of files that contain at least one token occurrence. Escaped (literal) tokens are not recorded.
 
 Secrets are represented by references. Never persist plaintext credentials in a manifest, configuration document, operation payload, runtime metadata, or ordinary log.
 
-## 7. Artifacts and deduplication
+## 7. Artifacts, storage, and the version upload pipeline
 
-An artifact is an immutable deployable package. It may contain supported scripts, configuration templates, or other deployment assets. Its bytes live in external storage. PostgreSQL stores `Id`, `Sha256`, `StorageKey`, and `SizeBytes`, along with audit metadata.
+PlayVia stores deployable content as individual files. Each distinct file content is one globally shared, immutable `Artifact`; each version lists its files as `ServerDefinitionVersionFile` mappings (normalized package-relative path -> `Artifact`). An uploaded ZIP is an input that is inspected and unpacked; the ZIP itself is not stored as the canonical artifact.
 
-The version's complete deployment contract consists of its manifests plus its artifact reference. An artifact hash identifies package bytes; it does not necessarily identify the whole version contract when manifests are stored separately.
+**Implemented:** the `IVersionUploadPipeline` Application service orchestrates the upload end to end, with local-filesystem blob storage, a Docker Compose container runtime, PostgreSQL persistence, and database-backed status reporting, each behind an Application-owned interface. **Not implemented yet:** an HTTP endpoint or UI for uploading, a scheduled storage cleanup job, per-user quotas, object-storage or non-Docker runtime implementations, and production wiring of the storage and Docker settings. Today the pipeline is called only from code (the development seeder and tests).
 
-### Upload and verification
+### Artifact and version-file model
 
-The trusted upload/build process computes SHA-256 from the actual package bytes and records the actual size. Never trust a client-provided hash or size as verification. Validate the supported package structure and any files or paths the resolved manifest references before publishing.
+| Entity                        | Content                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Artifact`                    | `Sha256` (unique), `StorageKey` (unique), `SizeBytes`, and audit fields. It has no owner, path, or visibility; it is only content identity. |
+| `ServerDefinitionVersionFile` | The version, the normalized `Path` (unique per version), and the `Artifact`. This is the logical, per-version file layout.                  |
 
-Store packages using durable storage keys that do not embed an expiring signed download URL. Verify storage success before making a version available. Verify downloaded bytes against the expected hash before execution. A hash identifies content; it does not make executable content trustworthy by itself. Execution approval and isolation are separate concerns.
+The version's complete deployment contract consists of its manifests plus its file mappings. `ServerDefinitionVersion.ArtifactId` no longer exists; the `AddVersionUploadPipeline` migration removed it. An artifact hash identifies the bytes of one file, not a whole package or version.
 
-### Why different versions can have the same hash
+Authorization stays on the definition and version. Never authorize access merely because a caller knows a hash, artifact ID, or storage key. The upload target check returns the same "not found" result for another user's definition as for a missing one, and errors never mention other users' content or whether a hash already exists.
 
-Two versions can reference the same artifact when they use exactly the same stored package bytes. Their change notes or other metadata can differ. Manifests may also differ if those manifests are not embedded in the package; each version still retains its own manifest pair.
+### Upload pipeline
 
-Deduplicate by verified package hash. Do not deduplicate merely by filenames, version labels, or equal-looking source files. Archive timestamps, file order, and other packaging differences can produce different bytes and hashes. Reproducible packaging can reduce unnecessary duplicates when a build pipeline is introduced.
+The caller supplies a `VersionUploadRequest`: the owner, an existing definition ID or the data of a new definition, version label, change notes, tags, `PublishOnSuccess`, the user manifest JSON, a readable and seekable archive stream, and the smoke-test configuration (field values plus a readiness probe). The caller owns and disposes the archive stream; the pipeline only reads it. Expected failures return an unsuccessful `VersionUploadResult` with safe issues; cancellation is rethrown after cleanup.
 
-Handle concurrent uploads of the same hash using the unique constraint and reuse the verified existing artifact. Neither successful deduplication nor knowledge of a hash grants access to a private definition or permission to execute its content.
+Stages run in order. Each stage records a stable stage code, and the pipeline fails fast: the first failing stage stops the upload, nothing is saved, and cleanup runs.
+
+| Stage code                 | What happens                                                                                                                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upload_received`          | The status record is created (before any validation).                                                                                                                                                                                                                                            |
+| `validating_request`       | Cheap checks of the request (owner, target choice, version label, notes, manifest size, archive size, smoke-test shape and probe), then target resolution (ownership, game, slug, version uniqueness).                                                                                           |
+| `validating_manifest`      | The user manifest is parsed and validated (section 6).                                                                                                                                                                                                                                           |
+| `inspecting_archive`       | Archive metadata inspection without extraction, the per-definition logical quota check, then streamed extraction into a disposable workspace.                                                                                                                                                    |
+| `validating_tokens`        | Every extracted file is scanned for tokens; occurrences are matched to field IDs; the resolved manifest is built from the actual contents.                                                                                                                                    |
+| `preparing_smoke_test`     | Smoke-test values are validated and a rendered test copy of the package is written to a separate workspace and verified.                                                                                                                                                                         |
+| `starting_test_deployment` | The rendered package is validated against the container security policy and started as an isolated Compose project.                                                                                                                                                                              |
+| `checking_readiness`       | The readiness probe is evaluated until it succeeds, fails, or times out; the deployment is always removed afterwards.                                                                                                                                                                            |
+| `processing_artifacts`     | File hashes are computed, existing content is verified and reused, and new content is staged, verified, and atomically published.                                                                                                                                                                |
+| `saving_version`           | One database transaction saves the definition (if new), version, missing artifacts, and file mappings.                                                                                                                                                                                           |
+| `completed`                | Terminal success. Housekeeping failures after the commit are logged and never turn a committed upload into a failure.                                                                                                                                                                            |
+| `failed`                   | The status message of a failed operation. The recorded stage code is the stage during which the failure happened, including the smoke-test stages `starting_test_deployment` and `checking_readiness`. |
+
+The pipeline reports these errors by stable error code, including `request_invalid`, `target_invalid`, `manifest_invalid`, `archive_invalid`, `definition_quota_exceeded`, `tokens_invalid`, `smoke_test_configuration_invalid`, `render_failed`, `container_runtime_unavailable`, `compose_policy_violation`, `smoke_test_start_failed`, `smoke_test_not_ready`, `blob_integrity_failed`, `version_exists`, `slug_taken`, `upload_cancelled`, and `upload_internal_error`. Individual problems are returned as issues with a code, a safe message, and optionally a package path, property, token ID, line, and column. Issues, messages, and errors never contain configuration values, secrets, absolute host paths, raw container output, or stack traces.
+
+### Safe ZIP processing
+
+Processing is two-pass. Inspection reads only archive metadata and applies every check before any file is extracted. Extraction then streams one entry at a time into a disposable workspace and counts the bytes actually expanded, never trusting declared sizes.
+
+Rejected during inspection or extraction:
+
+- Absolute paths, drive letters, `:` and control characters, `.` or `..` segments, empty segments, segments ending in a space or `.`, and overlong paths (400 characters) or segments (255 characters). Backslashes in names are treated as separators and normalized to `/` (so `a\b` is `a/b`); a name that then duplicates another entry is rejected. Every path is normalized to NFC with `/` separators.
+- Duplicate paths, and different paths that collide after case or Unicode-normalization folding.
+- A path that is both a file and a directory.
+- Symbolic links, special files, and Windows reparse points.
+- Malformed archives, and entries that are encrypted, corrupt, or use an unsupported compression method. Entries whose real size differs from the declared size are also rejected.
+- A package without a root-level `docker-compose.yml`. Empty directory entries are ignored; only files are stored.
+
+Default limits (`PackageLimits`, configurable under `VersionUpload:Limits`; configuration is validated when the application starts):
+
+| Limit                            | Default | Setting                     |
+| -------------------------------- | ------- | --------------------------- |
+| User manifest                    | 1 MiB   | `MaxManifestBytes`          |
+| Uploaded archive                 | 25 MiB  | `MaxArchiveBytes`           |
+| One file, expanded               | 10 MiB  | `MaxFileBytes`              |
+| Total expanded package           | 25 MiB  | `MaxTotalUncompressedBytes` |
+| Logical bytes of a definition    | 100 MiB | `MaxDefinitionLogicalBytes` |
+| Entries in the archive           | 1000    | `MaxEntryCount`             |
+| Directory depth (path segments)  | 16      | `MaxDirectoryDepth`         |
+| Compression ratio                | 100     | `MaxCompressionRatio`       |
+| Ratio check applies from         | 64 KiB  | `CompressionRatioMinBytes`  |
+| Manifest fields                  | 200     | `MaxManifestFields`         |
+| Characters in a text token value | 4096    | `MaxTokenValueLength`       |
+
+The compression-ratio limit applies to each entry of at least 64 KiB expanded and to the whole archive. The 100 MiB per-definition limit adds the new package's expanded bytes to the logical bytes of all existing file mappings of that definition across versions. It counts logical bytes: shared content is counted once per mapping and is not deduplicated for this limit. These numbers are defaults for the upload pipeline, not a final product quota; per-user quotas remain undecided (sections 14 and 19).
+
+### Smoke test
+
+Every upload is smoke-tested before anything is stored. **Implemented:** a Docker Compose runtime; other runtimes are **planned**.
+
+- **Test configuration.** The request supplies test values keyed by manifest field ID; omitted fields use their manifest defaults, and unknown keys are rejected. Values are validated against the same type, `regex`, `min`, `max`, `step`, and `options` rules as wizard input, and text values reject control characters. These values are test-only: they are never persisted and never appear in the resolved manifest, status, or issues.
+- **Rendering.** The pipeline renders a copy of the package into a separate disposable workspace. The extracted source files are never modified. After rendering it re-scans the output and fails if an unresolved, unescaped token remains or if any discovered token was not replaced everywhere it was found. Escaped literals and inserted values are excluded from that re-scan, so a substituted value is never expanded again.
+- **Readiness probe.** The probe is supplied by the request and is never hardcoded per game. `ComposeHealthCheck` requires the named service's declared Compose or image health check to become healthy; a service without any health check is reported as "could not be verified" and fails the smoke test rather than counting as success. `Tcp` and `Http` probes connect to the probed container port, which PlayVia publishes on a loopback ephemeral port, through `ContainerRuntime:ProbeHost` (default `127.0.0.1`); an `Http` probe also checks the path and expected status. A service that exits or dies fails immediately.
+- **Timeouts.** The probe's readiness timeout defaults to 5 minutes and is capped at 15 minutes (`VersionUpload:SmokeTest:DefaultReadinessTimeout` and `MaxReadinessTimeout`). Starting the deployment times out after `ContainerRuntime:StartTimeout` (10 minutes), and other Docker commands after `CommandTimeout` (2 minutes).
+- **Cleanup.** The deployment is always removed, including after failure or cancellation. If removal fails after a failed smoke test, a `cleanup_failed` issue is added to the failure; if it fails after a successful one, the error is logged for an operator and the upload continues.
+
+### Container security policy
+
+`ComposeSourceInspector`, `ComposeSecurityPolicy`, and `DockerComposeRuntime` treat the package's Compose file as untrusted input.
+
+1. The raw YAML is inspected first because `docker compose config` resolves `include` and `extends` before any policy could see them: `include`, `extends`, and `env_file` are rejected anywhere in the file.
+2. The effective configuration is produced by `docker compose config` with an argument list (never a shell string), a scrubbed environment, `HOME` pointed at the workspace's control folder, and an empty env-file. Compose `${VAR}` interpolation is therefore evaluated without PlayVia's own configuration, and the policy validates the values Docker would really use. Each operation also gets its own Docker client configuration (`DOCKER_CONFIG` inside the control folder) that reuses the host's plugins and contexts but drops registry credentials and credential helpers, so uploaded packages can only pull public images.
+3. `ComposeSecurityPolicy` validates that configuration and writes a hardened JSON copy that is the file actually started.
+
+Rejected, among other host-affecting keys: privileged mode; `pid`, `ipc`, `uts`, `userns_mode`, `cgroup`, and `network_mode`; devices and GPUs; `cap_add` beyond Docker's default capability set; `security_opt`; `sysctls`; `build` (a prebuilt `image` is required); `env_file`, `extends`, and `include`; a fixed `container_name`; `volumes_from`; external networks and volumes; volume or network drivers other than `local`/`bridge` and any `driver_opts`; secrets, configs, and models; the Docker socket and `use_api_socket`; `host-gateway` mappings; and every bind mount whose source is outside the rendered package (bind mounts of the package itself are made read-only; named volumes and tmpfs are allowed).
+
+Enforced in the hardened copy: published ports are rewritten to `127.0.0.1` with an ephemeral host port (the probed container port is published even if the package did not declare it); `restart: "no"`; `no-new-privileges`; memory, swap, CPU, and PID limits (defaults 2 GiB, 2 CPUs, 512 PIDs, from `ContainerRuntime`); bounded `json-file` logging (1 MB, 2 files); and `com.playvia.managed`, `com.playvia.purpose`, and `com.playvia.operation` labels. The project name is unique per deployment: `playvia-<purpose>-<operationId>`.
+
+Network and lifecycle:
+
+- Outbound network access from test containers is **allowed by default**. This is a deliberate, documented decision because game images commonly download server files at startup. Setting `ContainerRuntime:AllowOutboundNetwork=false` makes every project network `internal`.
+- Cleanup always runs `docker compose down --volumes --remove-orphans` for that one project, also after failure or cancellation. There is no global prune.
+- Raw container logs and Docker diagnostics are collected only for server-side logging, sanitized (package paths replaced, secret-like values redacted) and truncated. User-visible errors carry only PlayVia's fixed messages, at most one sanitized, truncated line of Docker's own error text, and the policy issues above.
+- If Docker or Docker Compose is missing or unreachable the upload fails with the explicit `container_runtime_unavailable` error. The smoke test is never silently skipped.
+
+Known limitations:
+
+- With a Docker-outside-of-Docker dev container, bind mounts of the rendered package require the workspace directory to be visible to the Docker daemon at the same path; named volumes work everywhere. The default workspace directory in the dev container is inside a named volume, which the host daemon does not see at that path, so a package that bind-mounts its own files generally does not work there without path mapping (an open decision).
+- Loopback `Tcp` and `Http` probes require that the PlayVia process shares the loopback network of the Docker daemon's host. Otherwise use `ComposeHealthCheck` or set `ContainerRuntime:ProbeHost`.
+
+### Content storage
+
+`IArtifactBlobStore` addresses individual file contents by SHA-256. Callers never see or assume a filesystem path, so an object-storage implementation can replace the local one. The SHA-256 is always computed on the server over the actual uncompressed bytes; a client-provided hash or size is never trusted.
+
+The local implementation (`LocalFileSystemBlobStore`) uses this layout under `Storage:ArtifactStorageDirectory`:
+
+```text
+<ArtifactStorageDirectory>/sha256/<first-2-hex>/<sha256>     published, immutable blobs
+<ArtifactStorageDirectory>/.staging/<operationId>/<id>.part  in-flight, unpublished content
+```
+
+Staging is on the same filesystem, so publication is an atomic rename and a partial file is never at a blob path. Staging copies the stream while hashing and rejects content that is larger than expected or does not match the expected hash and size. On Unix, staged and published blobs are made read-only. The storage key does not embed any expiring signed URL.
+
+Deduplication is global: identical bytes are stored once regardless of path, version, definition, or uploading user, and each version keeps its own file mapping. An existing blob is verified (size and a full re-hash) before it is reused, and it is also compared with any existing `Artifact` row for the same hash. Sharing physical bytes never shares ownership, visibility, credentials, or authorization. ZIPs with different timestamps or entry order but identical files therefore reuse the same file contents.
+
+### Consistency, failure, and cleanup
+
+Blob files and database rows cannot share one transaction, so the pipeline orders its work to make every failure recoverable: validate -> smoke test -> hash -> stage -> verify -> atomically publish blobs -> **one** database transaction (a single `SaveChanges` creating the definition if new, the version, missing artifacts, and all file mappings) -> complete. Unreferenced blobs are harmless because they are immutable and content-addressed.
+
+- An in-process claim registry plus a publication gate protect blobs that concurrent operations in the same process want. Compensation after a failure deletes only blobs that this operation created, that no database row references, and that no other in-process operation has claimed.
+- `CleanupAbandonedAsync(minimumAge, ...)` reclaims stale staging folders and unreferenced blobs older than the minimum age. It is the recovery path for crashes and for other processes. **It is not scheduled or wired yet**; do not enable automatic cleanup without a grace period, because a blob may be published a moment before its database transaction commits.
+- If two uploads create the same artifact hash concurrently, the unique-index conflict is retried (up to three attempts) and reuses the winner's row. A concurrent duplicate version label returns `version_exists`, and a duplicate slug `slug_taken`.
+- A failed cleanup never replaces the primary error; it is logged and added as a separate `cleanup_failed` issue. Cancellation triggers cleanup and is then rethrown.
+- Deleting a version later must not delete shared content that another version still references; see "Immutability and retention".
+
+### Upload status
+
+`VersionUploadOperation` records each upload and is separate from `ServerOperation`, which tracks server-instance work. It stores the owner, the requested version, the status (`Running`, `Succeeded`, `Failed`, `Cancelled`), the current stage and its stable stage code, a safe status message, an error code and message, up to 50 issues as JSON, and start and completion times. The resulting definition and version IDs are set on success.
+
+`IUploadProgressReporter` is the write side and `IVersionUploadStatusReader` the read side, both implemented by `DatabaseUploadProgressReporter`. It uses its own DbContext scope for every call, so a failed or cleared pipeline transaction can never roll back or accidentally save status updates. The status reader returns a record only to its owner. An HTTP status endpoint and UI are **planned**.
+
+### Development sample data
+
+`DevelopmentSampleDataSeeder` creates the sample game and definition directly, but creates the sample version **only** through `IVersionUploadPipeline`: the same stages, a real Docker smoke test, and real storage, with no shortcut. It loads `playvia-minecraft-server.zip` from `Storage__UploadSourceDirectory` first and otherwise from the repository fixture `src/PlayVia/PlayVia.Infrastructure/Assets/playvia-minecraft-server.zip`, which is copied to the build output. The fixture contains a root-level `docker-compose.yml` that uses `{{playvia.server-name}}` and `{{playvia.max-players}}`. Its manifest also demonstrates the multi-select, autocomplete, and multi-autocomplete controls, a server-name regex with a custom message, and custom minimum/maximum player-count messages.
+
+The seeder is idempotent: it skips a sample version that already has file mappings and replaces a legacy version without files. It throws an actionable error when the ZIP is missing or the pipeline fails. It runs only in Development: the API calls it during `--migrate` when `IsDevelopment()`, and `--reseed-dev-data` (which deletes the sample definition's versions and recreates them) is rejected outside Development. Seeding needs Docker and internet access because the smoke test pulls and starts the game image.
+
+### Configuration reference
+
+| Setting (environment name)                                                  | Meaning                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Storage__UploadSourceDirectory`                                            | Directory of incoming ZIPs (used by the sample seeder).                                                                                                                                                                                                            |
+| `Storage__ArtifactStorageDirectory`                                         | Root of the content-addressed blob store.                                                                                                                                                                                                                          |
+| `Storage__WorkspaceDirectory`                                               | Parent of disposable per-operation workspaces.                                                                                                                                                                                                                     |
+| `VersionUpload__Limits__*`                                                  | The `PackageLimits` above.                                                                                                                                                                                                                                         |
+| `VersionUpload__SmokeTest__DefaultReadinessTimeout` / `MaxReadinessTimeout` | Probe timeout default and cap.                                                                                                                                                                                                                                     |
+| `ContainerRuntime__*`                                                       | `DockerExecutable` (`docker`), `StartTimeout` (10 min), `CommandTimeout` (2 min), `ProbeInterval` (2 s), `MemoryLimitBytes` (2 GiB), `CpuLimit` (2), `PidsLimit` (512), `StopGracePeriodSeconds` (10), `AllowOutboundNetwork` (`true`), `ProbeHost` (`127.0.0.1`). |
+
+The three storage directories must be absolute, separate (not equal and not nested), and valid inside the PlayVia process. They and the container settings are validated lazily on first use, so environments that never upload start without them; the limits and smoke-test policy are validated at startup.
+
+In the dev container these are set in `src/infrastructure/compose/.env.dev` (template: `.env.dev.example`) to `incoming/`, `artifacts/`, and `workspaces/` folders under `/var/lib/playvia`, a bind mount of the host folder `PLAYVIA_STORAGE_HOST_DIR` (set in `.env.dev`, applied by `compose.storage.yml`). Rebuild the dev container after changing compose or env files. Production wiring of the storage and Docker settings is a later step.
+
+### Upload and verification principles
+
+The trusted server-side pipeline computes the SHA-256 and size from the actual bytes. Never trust a client-provided hash or size as verification. Verify stored bytes against the expected hash before reuse and before execution. A hash identifies content; it does not make executable content trustworthy by itself. The smoke test and container security policy above are the first isolation layer; execution approval and isolation for real server instances remain separate, planned concerns.
+
+### Deduplication rules and accounting
+
+Global content-based deduplication is implemented per file (see "Content storage"). Rules that remain in force:
+
+- Deduplicate only by verified SHA-256 of actual bytes, never by filenames, version labels, or equal-looking source. Two files with different paths can share one `Artifact`; their `ServerDefinitionVersionFile` rows stay separate. Whole-archive hashes are not used, because archive timestamps, ordering, and compression settings change them without changing the extracted files.
+- Two versions reference the same `Artifact` for a file when its bytes are identical. Their change notes, manifests, and other metadata can still differ; each version keeps its own manifest pair.
+- Keep authorization checks on the owning definition/version and its file mappings. Do not reveal whether another user has already uploaded a particular hash through response messages, API behavior, or materially different response timing.
+- Simultaneous uploads are handled by the unique constraint on `Artifact.Sha256` plus reuse of the verified existing blob.
+- Maintain reference tracking. Delete a physical blob only when no retained version/file mapping refers to it and a race-safe garbage-collection policy confirms it is safe. Removing one user's definition must not remove bytes still referenced by another user's version.
+- Neither successful deduplication nor knowledge of a hash grants access to a private definition or permission to execute its content.
+
+The storage accounting policy must stay explicit: physical storage measures unique stored bytes, while logical usage measures the bytes referenced by a definition's file mappings. The implemented per-definition limit uses logical bytes. Shared bytes must not erase logical ownership or access boundaries. Per-user storage quotas, pricing, and billing remain undecided.
 
 ### Immutability and retention
 
-Do not overwrite the bytes at an existing artifact's storage key or repoint its content metadata. Changed package bytes require another artifact identity. Editing change notes requires no new artifact because change notes are outside the package content.
+Do not overwrite the bytes at an existing artifact's storage key or repoint its content metadata. Changed bytes require another artifact identity (a different hash). Editing change notes requires no new artifact because change notes are outside the file content.
 
-Retain an artifact while a retained version needs it, especially when an instance references that version. The dependency chain is `ServerInstance` -> `ServerDefinitionVersion` -> `Artifact`.
+Retain an artifact while a retained version's file mapping needs it, especially when an instance references that version. The dependency chain is `ServerInstance` -> `ServerDefinitionVersion` -> `ServerDefinitionVersionFile` -> `Artifact`. The foreign keys from file mappings to versions and artifacts are `Restrict`, so neither can be removed while a mapping exists.
 
-Archive and deprecation are not storage deletion. A version can be physically removed only when no instance references it and the applicable retention policy permits removal. Its artifact can be removed only when no remaining retained version references it.
+Archive and deprecation are not storage deletion. A version can be physically removed only when no instance references it and the applicable retention policy permits removal. Its artifacts can be removed only when no remaining retained version's file mapping references them.
 
-Garbage collection must check both database references and external storage and be safe against concurrent publication. A simple age-based file cleanup is insufficient. Do not enable automatic artifact cleanup until reference-safe, race-safe cleanup is implemented.
+Garbage collection must check both database references and external storage and be safe against concurrent publication. A simple age-based file cleanup is insufficient. **Implemented:** abort compensation and `CleanupAbandonedAsync` (which combines an age threshold with the database reference check and in-process claims). **Not implemented:** a scheduled job, and deletion of versions or of artifacts that lost their last mapping. Do not enable automatic artifact cleanup without a grace period and without the reference-safe checks above.
 
 `Artifact.CreatedByUserId` identifies the creator of a shared artifact record. A later user reusing identical bytes does not become its creator. That user's definition/version ownership and audit fields record their use; the artifact record is not a complete upload history.
 
@@ -193,11 +461,11 @@ Garbage collection must check both database references and external storage and 
 
 ### Target types
 
-| Value | Meaning |
-| --- | --- |
-| `Local` | User-controlled local execution environment with an agent. |
-| `Byoc` | User-provided remote infrastructure connected through an agent. |
-| `PlayViaHosted` | Environment allocated and managed by PlayVia. |
+| Value           | Meaning                                                         |
+| --------------- | --------------------------------------------------------------- |
+| `Local`         | User-controlled local execution environment with an agent.      |
+| `Byoc`          | User-provided remote infrastructure connected through an agent. |
+| `PlayViaHosted` | Environment allocated and managed by PlayVia.                   |
 
 The baseline models one registered agent per target. Reconnecting or upgrading an agent should normally retain that registration instead of creating duplicate target agents.
 
@@ -205,23 +473,23 @@ The baseline models one registered agent per target. Reconnecting or upgrading a
 
 ### Target status
 
-| Value | Meaning |
-| --- | --- |
-| `Pending` | Target is registered but not yet verified/ready. |
-| `Ready` | Execution requirements are satisfied and an agent can accept work. |
-| `Offline` | Target cannot currently be reached or its expected agent is unavailable. |
-| `Disabled` | Administratively disabled; new execution must not be dispatched. |
+| Value      | Meaning                                                                  |
+| ---------- | ------------------------------------------------------------------------ |
+| `Pending`  | Target is registered but not yet verified/ready.                         |
+| `Ready`    | Execution requirements are satisfied and an agent can accept work.       |
+| `Offline`  | Target cannot currently be reached or its expected agent is unavailable. |
+| `Disabled` | Administratively disabled; new execution must not be dispatched.         |
 
 An agent heartbeat must not silently override an administrative disable decision.
 
 ### Agent status
 
-| Value | Meaning |
-| --- | --- |
-| `Pending` | Registration or activation is incomplete. |
-| `Online` | Authenticated agent with a sufficiently recent heartbeat. |
+| Value     | Meaning                                                        |
+| --------- | -------------------------------------------------------------- |
+| `Pending` | Registration or activation is incomplete.                      |
+| `Online`  | Authenticated agent with a sufficiently recent heartbeat.      |
 | `Offline` | No sufficiently recent heartbeat or connection is unavailable. |
-| `Revoked` | Credentials have been revoked; work and reports are rejected. |
+| `Revoked` | Credentials have been revoked; work and reports are rejected.  |
 
 Track `LastSeenAt` and agent software version. Store a verification hash of the agent credential, not its plaintext token. Define token generation, verification, rotation, and revocation in the agent-authentication service.
 
@@ -237,27 +505,27 @@ Changing the exact version requires a future explicit upgrade workflow with vali
 
 ### Desired state
 
-| Value | Meaning |
-| --- | --- |
+| Value     | Meaning                                                        |
+| --------- | -------------------------------------------------------------- |
 | `Stopped` | The user wants a retained server whose runtime is not running. |
-| `Running` | The user wants the server running. |
-| `Deleted` | The user wants the runtime resources removed. |
+| `Running` | The user wants the server running.                             |
+| `Deleted` | The user wants the runtime resources removed.                  |
 
 Desired state expresses intent. It is not proof of an accomplished action. The application changes it when accepting an authorized command; workers and agents attempt to satisfy it.
 
 ### Runtime state
 
-| Value | Meaning |
-| --- | --- |
-| `Unknown` | No sufficiently reliable observation of the current runtime state. |
-| `Provisioning` | Required runtime resources are being created. |
-| `Stopped` | A provisioned runtime is confirmed not running. |
-| `Starting` | Start is in progress; readiness is not yet confirmed. |
-| `Running` | The defined running/readiness criterion has been confirmed. |
-| `Stopping` | Stop is in progress; shutdown is not yet confirmed. |
-| `Failed` | Provisioning/runtime/reconciliation failed and needs recovery or intervention. |
-| `Deleting` | Runtime resources are being removed. |
-| `Deleted` | Required runtime cleanup is confirmed complete. |
+| Value          | Meaning                                                                        |
+| -------------- | ------------------------------------------------------------------------------ |
+| `Unknown`      | No sufficiently reliable observation of the current runtime state.             |
+| `Provisioning` | Required runtime resources are being created.                                  |
+| `Stopped`      | A provisioned runtime is confirmed not running.                                |
+| `Starting`     | Start is in progress; readiness is not yet confirmed.                          |
+| `Running`      | The defined running/readiness criterion has been confirmed.                    |
+| `Stopping`     | Stop is in progress; shutdown is not yet confirmed.                            |
+| `Failed`       | Provisioning/runtime/reconciliation failed and needs recovery or intervention. |
+| `Deleting`     | Runtime resources are being removed.                                           |
+| `Deleted`      | Required runtime cleanup is confirmed complete.                                |
 
 The service must distinguish a failed operation from a failed runtime. For example, rejected configuration changes can leave the existing server running; they should not automatically change its runtime state to `Failed`.
 
@@ -265,16 +533,16 @@ Define the actual readiness test for `Running` in the execution contract. A proc
 
 ### Main transitions
 
-| Event | Expected runtime progression | Desired state |
-| --- | --- | --- |
-| Create | `Unknown` -> `Provisioning` -> `Stopped` | `Stopped` for the initial create workflow. |
-| Start | `Stopped` -> `Starting` -> `Running` | `Running`. |
-| Stop | `Running` -> `Stopping` -> `Stopped` | `Stopped`. |
-| Restart | `Running` -> `Stopping` -> `Stopped` -> `Starting` -> `Running` | Remains `Running`. |
-| Delete | Current retained state -> `Deleting` -> `Deleted` | `Deleted`. |
-| Execution failure | Appropriate transitional state -> `Failed`, if runtime failure is actually established | Preserve accepted intent. |
-| Lost observation | Last observed state -> `Unknown` when observation becomes unreliable | Preserve accepted intent. |
-| Recovery inspection | `Unknown`/`Failed` -> verified actual state | Reconcile with current intent afterward. |
+| Event               | Expected runtime progression                                                           | Desired state                              |
+| ------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Create              | `Unknown` -> `Provisioning` -> `Stopped`                                               | `Stopped` for the initial create workflow. |
+| Start               | `Stopped` -> `Starting` -> `Running`                                                   | `Running`.                                 |
+| Stop                | `Running` -> `Stopping` -> `Stopped`                                                   | `Stopped`.                                 |
+| Restart             | `Running` -> `Stopping` -> `Stopped` -> `Starting` -> `Running`                        | Remains `Running`.                         |
+| Delete              | Current retained state -> `Deleting` -> `Deleted`                                      | `Deleted`.                                 |
+| Execution failure   | Appropriate transitional state -> `Failed`, if runtime failure is actually established | Preserve accepted intent.                  |
+| Lost observation    | Last observed state -> `Unknown` when observation becomes unreliable                   | Preserve accepted intent.                  |
+| Recovery inspection | `Unknown`/`Failed` -> verified actual state                                            | Reconcile with current intent afterward.   |
 
 These are intended progressions, not permission to blindly assign any state. An authenticated, current agent report is required to confirm observed completion. Never mark a server stopped or deleted merely because a timeout elapsed.
 
@@ -303,23 +571,23 @@ The intended flow is:
 
 ### Operation types
 
-| Value | Responsibility |
-| --- | --- |
-| `Create` | Provision the runtime resources for a new instance. |
-| `Start` | Start a retained instance using its pinned deployment contract. |
-| `Stop` | Stop its running runtime without deleting the instance. |
-| `Restart` | Execute a controlled stop/start sequence. |
-| `UpdateConfiguration` | Apply a particular validated configuration revision. |
-| `Delete` | Stop if necessary and remove the runtime resources required by deletion policy. |
+| Value                 | Responsibility                                                                  |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `Create`              | Provision the runtime resources for a new instance.                             |
+| `Start`               | Start a retained instance using its pinned deployment contract.                 |
+| `Stop`                | Stop its running runtime without deleting the instance.                         |
+| `Restart`             | Execute a controlled stop/start sequence.                                       |
+| `UpdateConfiguration` | Apply a particular validated configuration revision.                            |
+| `Delete`              | Stop if necessary and remove the runtime resources required by deletion policy. |
 
 ### Operation statuses
 
-| Value | Meaning |
-| --- | --- |
-| `Pending` | Accepted and waiting to be claimed/executed. |
-| `Running` | Claimed and executing. |
-| `Succeeded` | The requested result is confirmed. |
-| `Failed` | Execution failed; error details are recorded. |
+| Value       | Meaning                                                      |
+| ----------- | ------------------------------------------------------------ |
+| `Pending`   | Accepted and waiting to be claimed/executed.                 |
+| `Running`   | Claimed and executing.                                       |
+| `Succeeded` | The requested result is confirmed.                           |
+| `Failed`    | Execution failed; error details are recorded.                |
 | `Cancelled` | Execution was cancelled under a defined cancellation policy. |
 
 Primary progression: `Pending` -> `Running` -> `Succeeded` or `Failed`. A pending command may be cancelled before execution. Do not label running work cancelled until the executor acknowledges cancellation or its outcome has been safely reconciled.
@@ -403,7 +671,7 @@ Reactivation is an authorized workflow that re-checks applicable quotas and elig
 
 Active-definition usage, retained version storage, physical artifact bytes, and active server-instance usage are different metrics. Archived content still consumes storage even if it is excluded from active-definition quota. Deduplication reduces stored bytes, but shared physical bytes do not erase logical ownership or access boundaries.
 
-No numerical limits, pricing tiers, storage billing model, or quota tables are finalized here. Define them before quota enforcement is implemented.
+No per-user numerical limits, pricing tiers, storage billing model, or quota tables are finalized here. The only implemented storage limits are the technical upload defaults of section 7, including the 100 MiB per-definition logical limit; they are not a product quota. Define per-user quotas before quota enforcement is implemented.
 
 ## 15. Secrets
 
@@ -417,14 +685,14 @@ Referenced-secret rotation and deletion require a defined policy. Explicitly che
 
 ## 16. Layer responsibilities
 
-| Layer | Business implementation responsibility |
-| --- | --- |
-| Domain | Entities, domain enums, invariants, and controlled lifecycle operations. |
-| Application | Use cases, authorization, validation, DTOs, entity/DTO mapping, repository interfaces, current-user interface, and orchestration. |
+| Layer          | Business implementation responsibility                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain         | Entities, domain enums, invariants, and controlled lifecycle operations.                                                                        |
+| Application    | Use cases, authorization, validation, DTOs, entity/DTO mapping, repository interfaces, current-user interface, and orchestration.               |
 | Infrastructure | EF persistence/configurations, Identity stores, artifact storage, external game catalog adapter, secret encryption, and execution integrations. |
-| API | HTTP routes, authenticated request identity adapter, request/response handling, dependency composition, and error/status translation. |
-| Agent/executor | Actual runtime inspection and commands, integrity checks, safe retries, and authenticated progress/results. |
-| React | Input UI and state display; uses server-side authorization and validation results. |
+| API            | HTTP routes, authenticated request identity adapter, request/response handling, dependency composition, and error/status translation.           |
+| Agent/executor | Actual runtime inspection and commands, integrity checks, safe retries, and authenticated progress/results.                                     |
+| React          | Input UI and state display; uses server-side authorization and validation results.                                                              |
 
 Controllers call application services. Services use abstractions and domain behavior; repositories implement persistence. DTO mapping does not assign protected ownership, publication, audit, or runtime-state fields directly from client input.
 
@@ -438,7 +706,7 @@ Return useful operation IDs for accepted asynchronous actions. The user should b
 
 Use consistent API error categories for invalid input, missing/inaccessible resources, authorization failure, lifecycle/concurrency conflict, and unavailable execution environments. Avoid leaking another user's resources or credentials in error details.
 
-Display desired state and observed state without claiming success prematurely. A published catalog version is not a deployed instance, an uploaded artifact is not a published version, and an accepted command is not a completed action.
+Display desired state and observed state without claiming success prematurely. A published catalog version is not a deployed instance, an uploaded package is not a published version, and an accepted command is not a completed action.
 
 Surface safe operation failure details and recovery options. Preserve correlation information for diagnosis while excluding secrets. The exact HTTP response contracts and UI update mechanism are to be specified with the services/controllers.
 
@@ -449,8 +717,8 @@ Before considering the associated feature complete, verify its applicable scenar
 1. Disabling a game blocks new instances but allows existing servers to start/stop.
 2. Deprecating/archiving definitions or versions preserves existing pinned deployments.
 3. Published deployment content cannot be overwritten, while change notes can be corrected.
-4. Equal verified package bytes reuse one artifact; different bytes do not overwrite that artifact.
-5. A retained version/instance prevents required package cleanup.
+4. Equal file bytes uploaded by different users or in different versions reuse one shared immutable `Artifact` without sharing authorization; each version keeps its own path mappings; different bytes never overwrite existing content.
+5. A retained version/instance prevents required file-content cleanup.
 6. A user cannot assign an instance to another user's target or resolve another user's secret.
 7. Two concurrent edits do not silently overwrite each other.
 8. Repeated idempotent commands do not create duplicate runtime resources.
@@ -461,7 +729,11 @@ Before considering the associated feature complete, verify its applicable scenar
 13. Deleting while offline retains a recoverable cleanup request.
 14. An authenticated API write stamps the correct user; a worker does not invent an HTTP identity.
 15. A system restart can recover persisted pending/running work without blindly repeating side effects.
-16. Shared artifact reuse does not expose private definitions or credentials.
+16. Shared artifact/file-content reuse does not expose private definitions, file-existence information, or credentials.
+17. An upload fails fast and saves nothing when its manifest, archive, tokens, rendering, smoke test, or storage step fails; an undeclared or malformed PlayVia token is rejected with a declare-or-escape message; an escaped token stays literal after rendering.
+18. A failed or cancelled upload leaves no running test containers, no workspaces, and no unreferenced blobs that it created, and never returns secrets, test values, absolute paths, or raw container output.
+19. A missing Docker/Compose runtime fails the upload with `container_runtime_unavailable` instead of skipping the smoke test.
+20. Configuration fields support the declared scalar and multi-choice types; text regexes and numeric min/max constraints validate defaults and supplied values, use optional custom messages, and cannot hang backend validation.
 
 These are acceptance criteria for implementation, not a report of already executed tests.
 
@@ -469,18 +741,19 @@ These are acceptance criteria for implementation, not a report of already execut
 
 Resolve these when implementing the relevant feature; do not treat them as existing functionality:
 
-| Area | Decision still required |
-| --- | --- |
-| Authentication | User login/session or token scheme, agent credential protocol, and exact user/agent identity claims. |
-| Manifest contract | JSON schemas, supported input types/bindings, schema evolution, and validation/resolution rules. |
-| Packaging | Supported package layout, reproducible builds, execution approval, and pinned external runtime dependencies. |
-| Runtime readiness | What exactly qualifies as a ready/running game server and how it is probed. |
-| Delivery/recovery | Dispatch protocol, acknowledgments, retry limits, timeouts, restart handling, and future lease fields. |
-| Configuration | Hot-reload/restart/reprovision rules, applied-revision reporting, and rollback/history requirements. |
-| Retention | Instance/operation history, game data, backups, retired versions, race-safe artifact garbage collection, and account deletion. |
-| Quotas | Active-resource counts, retained-storage accounting, numerical limits, and administrator overrides. |
-| Hosting | Allocation/isolation for PlayVia-hosted servers and a model for shared hosts. |
-| Secrets | Encryption envelope, key storage/rotation, reference tracking, and deletion behavior. |
-| API/UI contracts | Commands, error mappings, idempotency comparison rules, cancellation, and live progress delivery. |
+| Area              | Decision still required                                                                                                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication    | User login/session or token scheme, agent credential protocol, and exact user/agent identity claims.                                                                                                             |
+| Manifest contract | Schema evolution beyond version 1, token targets other than file tokens (for example arguments or per-instance environment injection), and destination-format escaping of user-supplied values at deploy time. |
+| Packaging         | Reproducible builds, execution approval for real instances, pinned external runtime dependencies, and a Docker-outside-of-Docker bind-mount path mapping for package bind mounts.                                |
+| Runtime readiness | Readiness criteria and probes for real server instances (the upload smoke test already uses a request-supplied `ComposeHealthCheck`, `Tcp`, or `Http` probe), and other container runtimes.                      |
+| Delivery/recovery | Dispatch protocol, acknowledgments, retry limits, timeouts, restart handling, and future lease fields.                                                                                                           |
+| Configuration     | Hot-reload/restart/reprovision rules, applied-revision reporting, and rollback/history requirements.                                                                                                             |
+| Retention         | Instance/operation history, game data, backups, retired versions, scheduling and enabling the storage cleanup (`CleanupAbandonedAsync`) with a grace period, and account deletion.                               |
+| Quotas            | Per-user active-resource counts, retained-storage accounting, product limits above the technical upload defaults, and administrator overrides.                                                                   |
+| Hosting           | Allocation/isolation for PlayVia-hosted servers and a model for shared hosts.                                                                                                                                    |
+| Secrets           | Encryption envelope, key storage/rotation, reference tracking, and deletion behavior.                                                                                                                            |
+| API/UI contracts  | Upload endpoint and UI, a user-facing upload status endpoint and live progress delivery, instance commands, error mappings, idempotency comparison rules, and cancellation.                                      |
+| Storage           | An object-storage implementation of `IArtifactBlobStore`, and production wiring of the storage and container-runtime settings.                                                                                   |
 
 Update this document whenever an outstanding item is decided or an implemented behavior changes. Keep the distinction between intended behavior and completed implementation visible.

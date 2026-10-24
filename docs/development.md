@@ -90,6 +90,48 @@ cd src/PlayVia/PlayVia.React
 npm run generate:api
 ```
 
+## Local artifact storage and sample data
+
+Uploaded package files are stored on the local filesystem. Compose bind-mounts
+a host folder at `/var/lib/playvia`, so you can inspect the files from your host. `.env.dev` (template:
+`.env.dev.example`) points three settings at folders inside it. They must be
+absolute, separate and not nested:
+
+| Variable                            | Default in the Dev Container  | Purpose                               |
+| ----------------------------------- | ----------------------------- | ------------------------------------- |
+| `Storage__UploadSourceDirectory`    | `/var/lib/playvia/incoming`   | Incoming ZIPs, such as the sample     |
+| `Storage__ArtifactStorageDirectory` | `/var/lib/playvia/artifacts`  | Content-addressed file blobs          |
+| `Storage__WorkspaceDirectory`       | `/var/lib/playvia/workspaces` | Disposable per-upload working folders |
+
+The host folder behind the mount is `PLAYVIA_STORAGE_HOST_DIR` in `.env.dev`
+(for example `E:\app\playvia`), applied through `compose.storage.yml`. The folder
+and its `incoming`, `artifacts` and `workspaces` subfolders must exist before the
+Dev Container starts. The `Storage__*` paths always stay container paths under
+`/var/lib/playvia`.
+
+Package limits and smoke-test timeouts (`VersionUpload__*`) and Docker runtime
+settings (`ContainerRuntime__*`) have defaults and can be overridden the same
+way; see [business-logic.md](business-logic.md). Rebuild the Dev Container after
+changing compose or env files. Production storage wiring is a later step.
+
+The development sample version is created through the real upload pipeline,
+including a Docker Compose smoke test that starts the sample Minecraft server
+image, so seeding needs a working Docker daemon and internet access to pull the
+image and can take several minutes the first time. Without Docker the seeder
+fails with an explicit message. The seeder uses
+`playvia-minecraft-server.zip` from `Storage__UploadSourceDirectory` when
+present, otherwise the repository fixture under
+`src/PlayVia/PlayVia.Infrastructure/Assets`. To delete the sample versions and
+recreate them through the pipeline:
+
+```bash
+bash src/infrastructure/scripts/reseed-dev-data.sh
+```
+
+Package bind mounts used by the smoke test need the workspace directory to be
+visible to the Docker daemon at the same path; named volumes work everywhere.
+See the container limitations in [business-logic.md](business-logic.md).
+
 ## Watching and debugging
 
 The **PlayVia: dev** task runs API and React in separate background terminals.

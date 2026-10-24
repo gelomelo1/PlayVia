@@ -33,10 +33,5 @@ public sealed class ServerDefinitionVersionConfiguration
             .WithMany(x => x.Versions)
             .HasForeignKey(x => x.ServerDefinitionId)
             .OnDelete(DeleteBehavior.Restrict);
-
-        builder.HasOne(x => x.Artifact)
-            .WithMany(x => x.ServerDefinitionVersions)
-            .HasForeignKey(x => x.ArtifactId)
-            .OnDelete(DeleteBehavior.Restrict);
     }
 }

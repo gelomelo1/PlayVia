@@ -1,5 +1,5 @@
 import { useEffect, type PropsWithChildren } from 'react'
-import { useAuthStore } from './auth-store'
+import { useAuthStore } from '../../contexts/auth-store'
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const initialize = useAuthStore((state) => state.initialize)

@@ -1,29 +1,48 @@
-import type { ServerDefinitionSummaryDto } from '../../api/generated/models'
+import type {
+  PublisherType,
+  ServerDefinitionStatus,
+  ServerDefinitionVisibility,
+} from '../../api/generated/models'
 import { statusStyles } from '../../styles/tailwind-styles'
+
+export interface ServerDefinitionCardData {
+  id: string
+  name: string
+  description: string
+  publisher: string
+  publisherType: PublisherType
+  status: ServerDefinitionStatus
+  visibility?: ServerDefinitionVisibility
+}
 
 interface ServerDefinitionCardProps {
   isAuthenticated: boolean
-  serverDefinition: ServerDefinitionSummaryDto
+  serverDefinition: ServerDefinitionCardData
+  versionCount: number
+  deployable: boolean
+  actionLabel: string
+  actionTitle?: string
   onView: (definitionId: string) => void
-  onCreate: (definitionId: string) => void
+  onAction: (definitionId: string) => void
 }
 
 export function ServerDefinitionCard({
   isAuthenticated,
   serverDefinition,
+  versionCount,
+  deployable,
+  actionLabel,
+  actionTitle,
   onView,
-  onCreate,
+  onAction,
 }: ServerDefinitionCardProps) {
-  const deployable =
-    serverDefinition.status === 'published' &&
-    serverDefinition.publishedVersionsCount > 0
-
   return (
     <article
       role="link"
       tabIndex={0}
       onClick={() => onView(serverDefinition.id)}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ')
           onView(serverDefinition.id)
       }}
@@ -82,44 +101,47 @@ export function ServerDefinitionCard({
       </div>
 
       <p className="text-sm text-secondary-foreground leading-relaxed line-clamp-2 min-h-10">
-        {serverDefinition.description}
+        {serverDefinition.description || 'No description provided.'}
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-border/70">
         <span className="text-xs text-muted-foreground">
           <strong className="text-card-foreground font-mono">
-            {serverDefinition.publishedVersionsCount}
+            {versionCount}
           </strong>{' '}
           published version
-          {serverDefinition.publishedVersionsCount === 1 ? '' : 's'}
+          {versionCount === 1 ? '' : 's'}
         </span>
         <div
           className="flex items-center gap-2"
           onClick={(event) => event.stopPropagation()}
         >
           <button
+            type="button"
             onClick={() => onView(serverDefinition.id)}
             className="text-xs font-medium text-secondary-foreground hover:text-foreground px-2 py-1.5"
           >
             View Details
           </button>
           <button
-            onClick={() => onCreate(serverDefinition.id)}
+            type="button"
+            onClick={() => onAction(serverDefinition.id)}
             disabled={!deployable}
             title={
               deployable
-                ? isAuthenticated
-                  ? 'Create with this definition'
-                  : 'Log in to create a server'
+                ? (actionTitle ??
+                  (isAuthenticated
+                    ? 'Create with this definition'
+                    : 'Log in to create a server'))
                 : 'This definition is not currently deployable'
             }
-            className={`text-xs font-semibold text-primary px-3 py-1.5 rounded-md bg-primary/10 border border-primary/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-primary/10 disabled:hover:text-primary
-
-              ${isAuthenticated ? 'hover:bg-primary hover:text-primary-foreground shadow-primary/20' : 'border border-primary/25 bg-primary/10 text-primary/80 shadow-transparent hover:bg-primary/20'}
-
-              `}
+            className={`text-xs font-semibold text-primary px-3 py-1.5 rounded-md bg-primary/10 border border-primary/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-primary/10 disabled:hover:text-primary ${
+              isAuthenticated
+                ? 'hover:bg-primary hover:text-primary-foreground shadow-primary/20'
+                : 'border-primary/25 text-primary/80 shadow-transparent hover:bg-primary/20'
+            }`}
           >
-            Create Server
+            {actionLabel}
           </button>
         </div>
       </div>

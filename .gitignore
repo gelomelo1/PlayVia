@@ -21,5 +21,8 @@ Thumbs.db
 *.log
 *.dump
 
+# Local dev upload/artifact/workspace folders (bind-mounted into the dev container).
+/.local/
+
 # Local Mailpit development CA and server certificates.
 /src/infrastructure/compose/mailpit/certs/

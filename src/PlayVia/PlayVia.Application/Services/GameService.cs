@@ -52,6 +52,26 @@ public sealed class GameService : IGameService
         return GameMappings.ToDetails(game, metadata);
     }
 
+    public async Task<CreateServerWithGameDto?> GetCreateServerDataAsync(
+        Guid gameId,
+        CancellationToken cancellationToken)
+    {
+        var game = await _gameCatalogRepository.GetCreateServerDataByGameAsync(
+            gameId,
+            cancellationToken);
+        if (game is null)
+        {
+            return null;
+        }
+
+        var metadata = await GetMetadataAsync(
+            [(game.Id, game.ExternalProvider, game.ExternalGameId)],
+            cancellationToken);
+        return CreateServerWizardMappings.ToWithGame(
+            game,
+            GetMetadata(metadata, game.Id));
+    }
+
     private async Task<Dictionary<Guid, ExternalGameMetadata>> GetMetadataAsync(
         IEnumerable<(Guid Id, string ProviderName, string ExternalGameId)> games,
         CancellationToken cancellationToken)

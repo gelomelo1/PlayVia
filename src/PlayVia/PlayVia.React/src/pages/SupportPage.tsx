@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { SupportSection } from '../components/Support/SupportSection'
 import { useNavigate } from 'react-router'
 import { useAuthStore } from '../contexts/auth-store'
-import { useRequireLogin } from '../hooks/use-require-login'
+import { useCreateServerNavigation } from '../hooks/use-create-server-navigation'
 
 const sections = [
   { id: 'what-is-playvia', label: 'What is PlayVia?' },
@@ -41,17 +41,14 @@ export function SupportPage() {
   const [openFaq, setOpenFaq] = useState(0)
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
-  const requireLogin = useRequireLogin()
+  const navigateToCreateServer = useCreateServerNavigation()
   const scrollTo = (id: string) =>
     document
       .getElementById(id)
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   const handleCreateServer = () => {
-    if (!requireLogin('/support')) {
-      return
-    }
-    navigate('/games')
+    navigateToCreateServer()
   }
 
   const handleGames = () => {

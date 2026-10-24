@@ -153,6 +153,15 @@
         "src/infrastructure/scripts/migrate.sh"
       ],
       "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "PlayVia: reseed development data",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "src/infrastructure/scripts/reseed-dev-data.sh"
+      ],
+      "problemMatcher": "$msCompile"
     }
   ]
 }

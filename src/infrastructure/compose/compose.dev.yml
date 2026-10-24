@@ -1,5 +1,9 @@
 name: playvia-dev
 
+include:
+  - path: compose.storage.yml
+    env_file: .env.dev
+
 services:
   dev:
     image: mcr.microsoft.com/devcontainers/base:ubuntu-24.04
@@ -8,6 +12,7 @@ services:
     volumes:
       - ../../..:/workspaces/playvia:cached
       - ./mailpit/certs/ca.crt:/usr/local/share/ca-certificates/mailpit-ca.crt:ro
+      - playvia-storage:/var/lib/playvia
     env_file:
       - .env.dev
     environment:

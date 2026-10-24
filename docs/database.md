@@ -58,10 +58,11 @@ bash src/infrastructure/scripts/migrate.sh
 The wrapper also runs the API's `--migrate` mode after applying EF migrations,
 which provisions the platform account using the configured email sender.
 When `ASPNETCORE_ENVIRONMENT=Development`, it also ensures a sample IGDB game
-(`121`) and a public, published PlayVia server definition, version, and
-placeholder artifact exist for catalog testing. These sample records are
-created only by the development migration workflow and are not seeded in
-production.
+(`121`) and a public, published PlayVia server definition exist, and creates the
+sample version through the version upload pipeline (real validation, Docker
+smoke test and file storage; see [development.md](development.md)). These sample
+records are created only by the development migration workflow and are not
+seeded in production.
 
 To add business tables:
 

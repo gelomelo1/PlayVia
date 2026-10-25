@@ -221,6 +221,7 @@ public sealed class VersionUploadRepository(
             Status = command.Publish ? ServerDefinitionVersionStatus.Published : ServerDefinitionVersionStatus.Draft,
             UserManifestJson = command.UserManifestJson,
             ResolvedManifestJson = command.ResolvedManifestJson,
+            MonitoringConfigurationJson = command.MonitoringConfigurationJson,
             PublishedAt = command.Publish ? now : null
         };
         database.ServerDefinitionVersions.Add(version);

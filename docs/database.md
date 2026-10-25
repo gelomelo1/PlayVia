@@ -16,6 +16,10 @@ Application remain independent of persistence packages.
 - Development and production PostgreSQL services with separate persistent volumes.
 - `/api/health`: readiness including database connectivity.
 - `/api/health/live`: process liveness, independent of PostgreSQL availability.
+- Server lifecycle tables: `ServerInstances`, `ServerOperations` (with persisted
+  stage, status message and safe issues), `ServerDrafts`, and the
+  `HostingProviders` reference data; `DeploymentTargets.HostingMode` names the
+  hosting mode.
 - Hangfire uses the same PostgreSQL database and creates its own job-storage
   schema when the API starts; EF migrations do not manage that schema.
 

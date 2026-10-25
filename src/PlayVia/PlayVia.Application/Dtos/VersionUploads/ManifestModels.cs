@@ -55,3 +55,17 @@ public sealed record ResolvedManifestFile(
     IReadOnlyList<ResolvedManifestOccurrence> Occurrences);
 
 public sealed record ResolvedManifestOccurrence(int Line, int Column);
+
+// Wording and property paths of configuration-value issues, so the same field
+// rules serve smoke tests and real server configurations.
+public sealed record ConfigurationValueContext(
+    string Subject,
+    string ValueSubject,
+    string PropertyPrefix)
+{
+    public static readonly ConfigurationValueContext SmokeTest =
+        new("smoke-test configuration", "smoke-test value", "smokeTest.values");
+
+    public static readonly ConfigurationValueContext Server =
+        new("server configuration", "value", "configuration");
+}

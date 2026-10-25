@@ -6,16 +6,20 @@ namespace PlayVia.Infrastructure.Workspaces;
 // A workspace rooted in a unique local directory:
 //   <base>/content  package files (what the application sees)
 //   <base>/control  runtime-owned files (never part of the package)
-// Disposing deletes the whole base directory and is idempotent.
+// Disposing deletes the whole base directory and is idempotent, unless the
+// workspace is retained (durable server workspaces), in which case disposing
+// only releases this handle.
 public sealed class LocalWorkspaceDirectory : IWorkspaceDirectory
 {
     private readonly string baseDirectory;
+    private readonly bool retainOnDispose;
     private bool disposed;
 
-    public LocalWorkspaceDirectory(Guid operationId, string baseDirectory)
+    public LocalWorkspaceDirectory(Guid operationId, string baseDirectory, bool retainOnDispose = false)
     {
         OperationId = operationId;
         this.baseDirectory = baseDirectory;
+        this.retainOnDispose = retainOnDispose;
         ContentPath = Path.Combine(baseDirectory, "content");
         ControlPath = Path.Combine(baseDirectory, "control");
 
@@ -76,7 +80,7 @@ public sealed class LocalWorkspaceDirectory : IWorkspaceDirectory
         }
 
         disposed = true;
-        if (!Directory.Exists(baseDirectory))
+        if (retainOnDispose || !Directory.Exists(baseDirectory))
         {
             return;
         }

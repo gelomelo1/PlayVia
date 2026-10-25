@@ -13,6 +13,8 @@ import type {
   CreateServerDefinitionDto,
   GameSummaryDto,
   CreateServerVersionDto,
+  HostingMode,
+  ServerDraftDto,
 } from '../api/generated/models'
 import { getCreateServerPath } from '../hooks/use-create-server-navigation'
 import type { ConfigField, ConfigFieldType } from '../types/config-field'
@@ -21,7 +23,7 @@ import { validateConfigField } from '../utils/config-field-validation'
 export type CreateServerStep =
   'game' | 'definition' | 'version' | 'configure' | 'hosting' | 'review'
 
-export type HostingTarget = 'local' | 'byoc' | 'playvia'
+export type HostingTarget = HostingMode
 export type CloudProvider = 'aws' | 'azure'
 export type WizardDataScope = 'game' | 'definition' | 'version'
 
@@ -55,6 +57,11 @@ interface CreateServerWizardContextValue {
   setHostingTarget: (target: HostingTarget) => void
   cloudProvider: CloudProvider
   setCloudProvider: (provider: CloudProvider) => void
+  /** The saved draft the wizard is editing, if any. */
+  draftId: string | undefined
+  setDraftId: (draftId: string | undefined) => void
+  /** Restores a saved draft's name, hosting and values over the defaults. */
+  applyDraft: (draft: ServerDraftDto) => void
   initializeRouteSelection: (
     gameId?: string,
     definitionId?: string,
@@ -191,6 +198,23 @@ function mapVersionFields(version: CreateServerVersionDto): ConfigField[] {
   return fields
 }
 
+// Saved values replace defaults for fields that still exist with a usable value.
+function applyValues(
+  fields: ConfigField[],
+  values: Record<string, unknown> | undefined,
+): ConfigField[] {
+  if (!values) return fields
+  return fields.map((field) => {
+    if (!Object.hasOwn(values, field.id)) return field
+    const value = asConfigValue(values[field.id])
+    const multiple =
+      field.type === 'multi-select' || field.type === 'multi-autocomplete'
+    return value === undefined || Array.isArray(value) !== multiple
+      ? field
+      : { ...field, value }
+  })
+}
+
 function defaultServerName(definition?: CreateServerDefinitionDto) {
   return definition
     ? `My ${definition.name.replace(/ Server$/, '')} Server`
@@ -224,8 +248,10 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
   const [versionId, setVersionId] = useState<string>()
   const [serverName, setServerName] = useState('')
   const [fields, setFields] = useState<ConfigField[]>([])
-  const [hostingTarget, setHostingTarget] = useState<HostingTarget>('local')
+  const [hostingTarget, setHostingTarget] = useState<HostingTarget>('test')
   const [cloudProvider, setCloudProvider] = useState<CloudProvider>('aws')
+  const [draftId, setDraftId] = useState<string>()
+  const [draftValues, setDraftValues] = useState<Record<string, unknown>>()
 
   const requestedStep = stepFromSearch(location.search)
   const configurationErrors = useMemo(
@@ -313,6 +339,8 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
         setVersionId(undefined)
         setFields([])
         setServerName('')
+        setDraftId(undefined)
+        setDraftValues(undefined)
       }
 
       if (routeDefinitionId && routeDefinitionId !== definitionId) {
@@ -323,6 +351,8 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
         setVersionId(undefined)
         setFields([])
         setServerName(defaultServerName(definition))
+        setDraftId(undefined)
+        setDraftValues(undefined)
       }
 
       if (routeVersionId && routeVersionId !== versionId) {
@@ -330,10 +360,12 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
           .find((item) => item.id === (routeDefinitionId ?? definitionId))
           ?.versions.find((item) => item.id === routeVersionId)
         setVersionId(routeVersionId)
-        setFields(version ? mapVersionFields(version) : [])
+        setFields(
+          version ? applyValues(mapVersionFields(version), draftValues) : [],
+        )
       }
     },
-    [data, definitionId, gameId, versionId],
+    [data, definitionId, draftValues, gameId, versionId],
   )
 
   const selectGame = useCallback((nextGameId: string) => {
@@ -342,8 +374,10 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
     setVersionId(undefined)
     setFields([])
     setServerName('')
-    setHostingTarget('local')
+    setHostingTarget('test')
     setCloudProvider('aws')
+    setDraftId(undefined)
+    setDraftValues(undefined)
   }, [])
 
   const selectDefinition = useCallback(
@@ -356,9 +390,20 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
     [],
   )
 
-  const selectVersion = useCallback((version: CreateServerVersionDto) => {
-    setVersionId(version.id)
-    setFields(mapVersionFields(version))
+  const selectVersion = useCallback(
+    (version: CreateServerVersionDto) => {
+      setVersionId(version.id)
+      setFields(applyValues(mapVersionFields(version), draftValues))
+    },
+    [draftValues],
+  )
+
+  const applyDraft = useCallback((draft: ServerDraftDto) => {
+    setDraftValues(draft.configuration)
+    setDraftId(draft.id)
+    setServerName(draft.name)
+    setHostingTarget(draft.hostingMode)
+    setFields((current) => applyValues(current, draft.configuration))
   }, [])
 
   const selectedGame = useMemo(
@@ -411,6 +456,9 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
       setHostingTarget,
       cloudProvider,
       setCloudProvider,
+      draftId,
+      setDraftId,
+      applyDraft,
       initializeRouteSelection,
       selectGame,
       selectDefinition,
@@ -421,9 +469,11 @@ export function CreateServerWizardProvider({ children }: PropsWithChildren) {
       selectedGameSummary,
     }),
     [
+      applyDraft,
       cloudProvider,
       data,
       definitionId,
+      draftId,
       entryStep,
       configurationErrors,
       fields,

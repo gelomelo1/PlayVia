@@ -16,6 +16,7 @@ using PlayVia.Infrastructure.Authentication;
 using Hangfire;
 using PlayVia.Api.Middleware;
 using PlayVia.Application.Dtos.Games;
+using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
 using PlayVia.Application.Services;
 using Microsoft.AspNetCore.OpenApi;
@@ -72,6 +73,22 @@ builder.Services.AddOpenApi(options =>
             }
         }
 
+        // Server DTOs are serialized as plain JSON numbers; describe them as such
+        // instead of the default "number or numeric string".
+        if (context.JsonTypeInfo.Type.Namespace == typeof(ServerCardDto).Namespace)
+        {
+            foreach (var property in schema.Properties?.Values.OfType<OpenApiSchema>() ?? [])
+            {
+                if (property.Type is { } type &&
+                    (type.HasFlag(JsonSchemaType.Integer) || type.HasFlag(JsonSchemaType.Number)) &&
+                    type.HasFlag(JsonSchemaType.String))
+                {
+                    property.Type = type & ~JsonSchemaType.String;
+                    property.Pattern = null;
+                }
+            }
+        }
+
         if (context.JsonTypeInfo.Type != typeof(GameSummaryDto) &&
             context.JsonTypeInfo.Type != typeof(GameDetailsDto) &&
             context.JsonTypeInfo.Type != typeof(ServerDefinitionSummaryDto))
@@ -99,7 +116,9 @@ builder.Services.AddOpenApi(options =>
     });
 });
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<RequestAbortedExceptionHandler>();
 builder.Services.AddExceptionHandler<ExternalGameProviderExceptionHandler>();
+builder.Services.AddExceptionHandler<ServerRequestExceptionHandler>();
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders =

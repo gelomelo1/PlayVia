@@ -132,6 +132,24 @@ Package bind mounts used by the smoke test need the workspace directory to be
 visible to the Docker daemon at the same path; named volumes work everywhere.
 See the container limitations in [business-logic.md](business-logic.md).
 
+## Test hosting and My Servers
+
+The Create Server wizard can deploy to **Test** hosting: Docker on the machine
+that runs the API. It is enabled in `appsettings.Development.json`
+(`ServerLifecycle__TestHostingEnabled`) and disabled by default elsewhere,
+because it runs package containers on the backend host. Each server keeps its
+rendered package in `Storage__ServerDirectory` (default: a `servers` folder
+beside `Storage__WorkspaceDirectory`, here `/var/lib/playvia/servers`, created on
+first use). Lifecycle operations run as Hangfire jobs on the `servers` queue.
+
+Published game ports are bound to `127.0.0.1` on the Docker host. Inside a Dev
+Container that talks to Docker Desktop, PlayVia reaches them only through
+`host.docker.internal`: set `ContainerRuntime__ProbeHost=host.docker.internal`
+in `.env.dev` so game monitoring (Minecraft player counts) works. Readiness uses
+the image's health check when it declares one and is unaffected. Players on the
+Docker host connect to the published port shown by `docker ps`.
+
+
 ## Watching and debugging
 
 The **PlayVia: dev** task runs API and React in separate background terminals.

@@ -28,6 +28,10 @@ public static class DevelopmentSampleDataSeeder
     private const string ExternalProvider = "igdb";
     private const string ExternalGameId = "121";
 
+    // Game monitoring and the readiness port of the sample package's service.
+    public const string SampleMonitoringConfiguration =
+        """{"game":{"type":"minecraft-slp","service":"minecraft","port":25565}}""";
+
     private const string SampleManifest =
         """
         {
@@ -183,10 +187,19 @@ public static class DevelopmentSampleDataSeeder
 
         var existing = await database.ServerDefinitionVersions
             .Where(item => item.ServerDefinitionId == DefinitionId && item.Version == SampleVersion)
-            .Select(item => new { item.Id, HasFiles = item.Files.Any() })
+            .Select(item => new { item.Id, HasFiles = item.Files.Any(), item.MonitoringConfigurationJson })
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is { HasFiles: true })
         {
+            if (existing.MonitoringConfigurationJson is null)
+            {
+                // Development data seeded before monitoring existed.
+                var version = await database.ServerDefinitionVersions.SingleAsync(
+                    item => item.Id == existing.Id, cancellationToken);
+                version.MonitoringConfigurationJson = SampleMonitoringConfiguration;
+                await database.SaveChangesAsync(cancellationToken);
+            }
+
             return;
         }
 
@@ -240,6 +253,7 @@ public static class DevelopmentSampleDataSeeder
                     ponti Pelops, saevis mente.",
                 PublishOnSuccess = true,
                 UserManifestJson = SampleManifest,
+                MonitoringConfigurationJson = SampleMonitoringConfiguration,
                 Archive = archive,
                 SmokeTest = new SmokeTestConfiguration(
                     new Dictionary<string, JsonElement>

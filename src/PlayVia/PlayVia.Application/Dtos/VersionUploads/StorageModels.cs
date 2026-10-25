@@ -39,7 +39,8 @@ public sealed record SaveVersionCommand(
     string ResolvedManifestJson,
     int ManifestSchemaVersion,
     IReadOnlyList<HashedPackageFile> Files,
-    IReadOnlyDictionary<string, BlobInfo> Blobs);
+    IReadOnlyDictionary<string, BlobInfo> Blobs,
+    string? MonitoringConfigurationJson = null);
 
 public sealed record SavedVersion(
     Guid ServerDefinitionId,

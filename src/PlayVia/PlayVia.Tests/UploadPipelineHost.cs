@@ -128,6 +128,16 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
     public Exception? RemoveFailure { get; set; }
     public Func<CancellationToken, Task>? OnWait { get; set; }
 
+    // Long-lived deployments (server instances): project name -> running.
+    public Dictionary<string, bool> Deployments { get; } = [];
+    public Func<ContainerDeploymentRequest, Task>? OnCreate { get; set; }
+    public ContainerRuntimeException? CreateFailure { get; set; }
+    public ContainerRuntimeException? StartExistingFailure { get; set; }
+    public ContainerRuntimeException? StopFailure { get; set; }
+    public ContainerRuntimeException? InspectFailure { get; set; }
+    public bool StopLeavesRunning { get; set; }
+    public int GamePort { get; set; } = 40000;
+
     public async Task<ContainerDeployment> StartAsync(
         ContainerDeploymentRequest request,
         CancellationToken cancellationToken)
@@ -139,12 +149,74 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
         }
 
         return StartFailure is null
-            ? new ContainerDeployment($"playvia-{request.Purpose}-{request.OperationId:N}")
+            ? new ContainerDeployment(Name(request))
             : throw StartFailure;
     }
 
-    public Task<ContainerDeploymentStatus> InspectAsync(ContainerDeployment deployment, CancellationToken cancellationToken) =>
-        Task.FromResult(new ContainerDeploymentStatus([]));
+    public async Task<ContainerDeployment> CreateAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        Calls.Add("create");
+        if (OnCreate is not null)
+        {
+            await OnCreate(request);
+        }
+
+        if (CreateFailure is not null)
+        {
+            throw CreateFailure;
+        }
+
+        Deployments.TryAdd(Name(request), false);
+        return new ContainerDeployment(Name(request));
+    }
+
+    public Task<ContainerDeployment> AttachAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        Calls.Add("attach");
+        return Task.FromResult(new ContainerDeployment(Name(request)));
+    }
+
+    public Task StartExistingAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        Calls.Add("start-existing");
+        if (StartExistingFailure is not null)
+        {
+            throw StartExistingFailure;
+        }
+
+        Deployments[deployment.ProjectName] = true;
+        return Task.CompletedTask;
+    }
+
+    public Task<ContainerResourceUsage> GetResourceUsageAsync(
+        ContainerDeployment deployment,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(new ContainerResourceUsage(1.5, 100 * 1024 * 1024, 2L * 1024 * 1024 * 1024));
+
+    public Task<ContainerDeploymentStatus> InspectAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        Calls.Add("inspect");
+        if (InspectFailure is not null)
+        {
+            throw InspectFailure;
+        }
+
+        return Task.FromResult(new ContainerDeploymentStatus(
+            Deployments.TryGetValue(deployment.ProjectName, out var running)
+                ?
+                [
+                    new ContainerServiceStatus(
+                        "game",
+                        running ? "running" : "exited",
+                        ContainerHealth.None,
+                        running ? new Dictionary<int, int> { [25565] = GamePort } : new Dictionary<int, int>())
+                ]
+                : []));
+    }
 
     public async Task WaitUntilReadyAsync(
         ContainerDeployment deployment,
@@ -164,7 +236,21 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
         }
     }
 
-    public Task StopAsync(ContainerDeployment deployment, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        Calls.Add("stop");
+        if (StopFailure is not null)
+        {
+            throw StopFailure;
+        }
+
+        if (!StopLeavesRunning && Deployments.ContainsKey(deployment.ProjectName))
+        {
+            Deployments[deployment.ProjectName] = false;
+        }
+
+        return Task.CompletedTask;
+    }
 
     public Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -174,6 +260,15 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
     public Task RemoveAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
     {
         Calls.Add("remove");
-        return RemoveFailure is null ? Task.CompletedTask : throw RemoveFailure;
+        if (RemoveFailure is not null)
+        {
+            throw RemoveFailure;
+        }
+
+        Deployments.Remove(deployment.ProjectName);
+        return Task.CompletedTask;
     }
+
+    private static string Name(ContainerDeploymentRequest request) =>
+        $"playvia-{request.Purpose}-{request.OperationId:N}";
 }

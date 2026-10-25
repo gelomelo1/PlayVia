@@ -6,13 +6,19 @@ using PlayVia.Application.Interfaces;
 
 namespace PlayVia.Application.Services;
 
-// Applies the field rules a real user configuration would face to the
-// smoke-test values and turns them into literal token values.
+// Applies the manifest's field rules to smoke-test values or a real server
+// configuration and turns them into literal token values.
 public sealed class ManifestValueResolver(PackageLimits limits) : IManifestValueResolver
 {
     public SmokeTestValues Resolve(
         UserManifest manifest,
-        IReadOnlyDictionary<string, JsonElement> suppliedValues)
+        IReadOnlyDictionary<string, JsonElement> suppliedValues) =>
+        Resolve(manifest, suppliedValues, ConfigurationValueContext.SmokeTest);
+
+    public SmokeTestValues Resolve(
+        UserManifest manifest,
+        IReadOnlyDictionary<string, JsonElement> suppliedValues,
+        ConfigurationValueContext context)
     {
         var issues = new List<UploadIssue>();
         var fields = manifest.Fields.ToDictionary(field => field.Id, StringComparer.Ordinal);
@@ -23,8 +29,8 @@ public sealed class ManifestValueResolver(PackageLimits limits) : IManifestValue
             {
                 issues.Add(new UploadIssue(
                     "config_unknown_field",
-                    $"The smoke-test configuration contains the unknown field '{Shorten(key)}'.",
-                    Property: $"smokeTest.values.{Shorten(key)}"));
+                    $"The {context.Subject} contains the unknown field '{Shorten(key)}'.",
+                    Property: $"{context.PropertyPrefix}.{Shorten(key)}"));
             }
         }
 
@@ -40,8 +46,8 @@ public sealed class ManifestValueResolver(PackageLimits limits) : IManifestValue
             {
                 issues.Add(new UploadIssue(
                     "config_value_invalid",
-                    $"The smoke-test value for field '{field.Id}' is invalid: {error}",
-                    Property: $"smokeTest.values.{field.Id}"));
+                    $"The {context.ValueSubject} for field '{field.Id}' is invalid: {error}",
+                    Property: $"{context.PropertyPrefix}.{field.Id}"));
                 continue;
             }
 

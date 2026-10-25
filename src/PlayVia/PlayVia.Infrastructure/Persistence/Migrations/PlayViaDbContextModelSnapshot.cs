@@ -387,6 +387,14 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("HostingMode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("HostingProviderId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -406,11 +414,6 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -421,7 +424,16 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedByUserId");
 
+                    b.HasIndex("HostingProviderId");
+
+                    b.HasIndex("OwnerUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DeploymentTargets_OwnerUserId_Test")
+                        .HasFilter("\"HostingMode\" = 'Test'");
+
                     b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("OwnerUserId", "HostingMode");
 
                     b.HasIndex("OwnerUserId", "Status");
 
@@ -478,6 +490,84 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Games");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.HostingProvider", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.ToTable("HostingProviders");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("019a1a00-0000-7000-8000-000000000001"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 25, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsEnabled = false,
+                            Key = "aws",
+                            Name = "Amazon Web Services"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a1a00-0000-7000-8000-000000000002"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 25, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsEnabled = false,
+                            Key = "azure",
+                            Name = "Microsoft Azure"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a1a00-0000-7000-8000-000000000003"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 25, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsEnabled = false,
+                            Key = "hetzner",
+                            Name = "Hetzner"
+                        });
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.PendingRegistration", b =>
@@ -688,6 +778,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Property<int>("ManifestSchemaVersion")
                         .HasColumnType("integer");
 
+                    b.Property<string>("MonitoringConfigurationJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -793,6 +886,76 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.ToTable("ServerDefinitionVersionFiles");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("ConfigurationJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DeploymentTargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HostingMode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("HostingProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("ServerDefinitionVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("HostingProviderId");
+
+                    b.HasIndex("ServerDefinitionVersionId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("DeploymentTargetId", "OwnerUserId");
+
+                    b.HasIndex("OwnerUserId", "CreatedAt");
+
+                    b.ToTable("ServerDrafts");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -839,6 +1002,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset?>("RunningSince")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("RuntimeId")
                         .HasMaxLength(256)
@@ -912,6 +1078,12 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("IssuesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<string>("PayloadJson")
                         .IsRequired()
                         .HasColumnType("jsonb");
@@ -931,6 +1103,16 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ServerInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("StageCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -938,6 +1120,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("StatusMessage")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Type")
                         .IsRequired()
@@ -954,9 +1141,17 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedByUserId");
 
-                    b.HasIndex("RequestedByUserId");
+                    b.HasIndex("ServerInstanceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ServerOperations_ServerInstanceId_Active")
+                        .HasFilter("\"Status\" IN ('Pending', 'Running')");
 
                     b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("RequestedByUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ServerOperations_RequestedByUserId_CreateIdempotencyKey")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL AND \"Type\" = 'Create'");
 
                     b.HasIndex("ServerInstanceId", "CreatedAt");
 
@@ -1165,6 +1360,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CreatedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("PlayVia.Domain.Entities.HostingProvider", "HostingProvider")
+                        .WithMany("DeploymentTargets")
+                        .HasForeignKey("HostingProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "OwnerUser")
                         .WithMany("OwnedDeploymentTargets")
                         .HasForeignKey("OwnerUserId")
@@ -1177,6 +1377,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("CreatedByUser");
+
+                    b.Navigation("HostingProvider");
 
                     b.Navigation("ModifiedByUser");
 
@@ -1192,6 +1394,23 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
                         .WithMany("ModifiedGames")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.HostingProvider", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedHostingProviders")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedHostingProviders")
                         .HasForeignKey("UpdatedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
@@ -1312,6 +1531,52 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("ModifiedByUser");
+
+                    b.Navigation("ServerDefinitionVersion");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerDraft", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerDrafts")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.HostingProvider", "HostingProvider")
+                        .WithMany()
+                        .HasForeignKey("HostingProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "OwnerUser")
+                        .WithMany("OwnedServerDrafts")
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ServerDefinitionVersion", "ServerDefinitionVersion")
+                        .WithMany("ServerDrafts")
+                        .HasForeignKey("ServerDefinitionVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerDrafts")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.DeploymentTarget", null)
+                        .WithMany()
+                        .HasForeignKey("DeploymentTargetId", "OwnerUserId")
+                        .HasPrincipalKey("Id", "OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("HostingProvider");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("OwnerUser");
 
                     b.Navigation("ServerDefinitionVersion");
                 });
@@ -1439,6 +1704,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.Navigation("CreatedGames");
 
+                    b.Navigation("CreatedHostingProviders");
+
                     b.Navigation("CreatedSecrets");
 
                     b.Navigation("CreatedServerDefinitionVersionFiles");
@@ -1446,6 +1713,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("CreatedServerDefinitionVersions");
 
                     b.Navigation("CreatedServerDefinitions");
+
+                    b.Navigation("CreatedServerDrafts");
 
                     b.Navigation("CreatedServerInstances");
 
@@ -1461,6 +1730,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.Navigation("ModifiedGames");
 
+                    b.Navigation("ModifiedHostingProviders");
+
                     b.Navigation("ModifiedSecrets");
 
                     b.Navigation("ModifiedServerDefinitionVersionFiles");
@@ -1468,6 +1739,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("ModifiedServerDefinitionVersions");
 
                     b.Navigation("ModifiedServerDefinitions");
+
+                    b.Navigation("ModifiedServerDrafts");
 
                     b.Navigation("ModifiedServerInstances");
 
@@ -1480,6 +1753,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("OwnedSecrets");
 
                     b.Navigation("OwnedServerDefinitions");
+
+                    b.Navigation("OwnedServerDrafts");
 
                     b.Navigation("OwnedServerInstances");
 
@@ -1505,6 +1780,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("ServerDefinitions");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.HostingProvider", b =>
+                {
+                    b.Navigation("DeploymentTargets");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
                 {
                     b.Navigation("Versions");
@@ -1513,6 +1793,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
                 {
                     b.Navigation("Files");
+
+                    b.Navigation("ServerDrafts");
 
                     b.Navigation("ServerInstances");
                 });

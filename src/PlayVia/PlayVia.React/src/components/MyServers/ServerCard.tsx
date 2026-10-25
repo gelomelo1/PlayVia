@@ -1,149 +1,261 @@
-import type { GameSummaryDto } from '../../api/generated/models'
-import type { Server } from '../../assets/mock/mockData'
-import ProviderBadge from '../Common/ProviderBadge'
+import { useState } from 'react'
+import type { ServerCardDto } from '../../api/generated/models'
+import HostingModeBadge from '../Common/HostingModeBadge'
 import StatusBadge from '../Common/StatusBadge'
+import { formatDuration } from '../../utils/format'
+import { ServerMonitoringDetails } from './ServerMonitoringDetails'
+import { ServerOperationProgress } from './ServerOperationProgress'
+
+export type ServerAction = 'start' | 'stop' | 'delete'
 
 interface ServerCardProps {
-  server: Server
-  game?: GameSummaryDto
-  onSelect: (id: string) => void
-  onToggle: (id: string) => void
+  server: ServerCardDto
+  /** The action this page is currently submitting for the server, if any. */
+  pendingAction?: ServerAction
+  onAction: (server: ServerCardDto, action: ServerAction) => void
 }
 
 export function ServerCard({
   server,
-  game,
-  onSelect,
-  onToggle,
+  pendingAction,
+  onAction,
 }: ServerCardProps) {
-  const canStart = server.status === 'stopped' || server.status === 'error'
-  const canStop = server.status === 'running'
-  const busy = ['starting', 'stopping', 'deploying'].includes(server.status)
+  const [expanded, setExpanded] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const operation = server.currentOperation ?? server.lastFailedOperation
+  const busy = server.currentOperation !== null || pendingAction !== undefined
+  const game = server.monitoring.game
+  const containerStopped =
+    server.status === 'running' &&
+    server.monitoring.container.availability === 'available' &&
+    server.monitoring.container.isRunning === false
+  const detailsId = `server-details-${server.id}`
 
   return (
     <div
-      className="group flex flex-col sm:flex-row bg-card border border-border rounded-lg overflow-hidden hover:border-primary/40 transition-all hover:shadow-lg hover:shadow-primary/10 cursor-pointer"
-      onClick={() => onSelect(server.id)}
+      className={`group bg-card border rounded-lg overflow-hidden transition-all hover:shadow-lg hover:shadow-primary/10 ${
+        server.status === 'failed'
+          ? 'border-status-error/40'
+          : 'border-border hover:border-primary/40'
+      }`}
     >
-      {/* Game art strip */}
-      <div className="relative w-full sm:w-28 h-24 sm:h-auto flex-shrink-0 overflow-hidden bg-secondary">
-        {game?.coverImage ? (
-          <img
-            src={game.coverImage}
-            alt={game.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            loading="lazy"
-          />
-        ) : (
-          <div
-            className="w-full h-full"
-            role="img"
-            aria-label="Cover art unavailable"
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent to-card/60 hidden sm:block" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent to-card/70 sm:hidden" />
-      </div>
-
-      {/* Main info */}
-      <div className="flex flex-1 flex-col sm:flex-row items-start sm:items-center px-4 py-3 gap-3 min-w-0">
-        {/* Name + game */}
-        <div className="flex-1 min-w-0">
-          <h3 className="font-display font-bold text-base text-foreground truncate">
-            {server.name}
-          </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {game?.name || server.gameId || 'Game metadata unavailable'} · v
-            {server.version}
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2 mt-2">
-            <StatusBadge status={server.status} size="sm" />
-            <ProviderBadge
-              provider={server.provider}
-              region={server.region}
-              size="sm"
+      <div
+        className="flex flex-col sm:flex-row cursor-pointer"
+        onClick={() => setExpanded((value) => !value)}
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-controls={detailsId}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            setExpanded((value) => !value)
+          }
+        }}
+      >
+        {/* Game art strip */}
+        <div className="relative w-full sm:w-28 h-24 sm:h-auto flex-shrink-0 overflow-hidden bg-secondary">
+          {server.game.coverImage ? (
+            <img
+              src={server.game.coverImage}
+              alt={server.game.name}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              loading="lazy"
             />
+          ) : (
+            <div
+              className="w-full h-full"
+              role="img"
+              aria-label="Cover art unavailable"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-r from-transparent to-card/60 hidden sm:block" />
+          <div className="absolute inset-0 bg-gradient-to-b from-transparent to-card/70 sm:hidden" />
+        </div>
+
+        {/* Main info */}
+        <div className="flex flex-1 flex-col sm:flex-row items-start sm:items-center px-4 py-3 gap-3 min-w-0">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-display font-bold text-base text-foreground truncate">
+              {server.name}
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+              {server.game.name || 'Game metadata unavailable'} ·{' '}
+              {server.definition.name} · v{server.definition.version}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <StatusBadge status={server.status} size="sm" />
+              <HostingModeBadge hostingMode={server.hostingMode} size="sm" />
+              {containerStopped && (
+                <span className="text-xs text-status-error">
+                  Container not running
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Stats */}
+          <div className="flex sm:flex-col items-start sm:items-end gap-3 sm:gap-1 flex-shrink-0 sm:text-right">
+            {server.status === 'running' &&
+              (game.availability === 'available' &&
+              game.onlinePlayers !== null ? (
+                <span className="text-xs text-muted-foreground font-mono">
+                  {game.onlinePlayers}/{game.maxPlayers ?? '?'} players
+                </span>
+              ) : (
+                <span
+                  className="text-xs text-muted-foreground font-mono"
+                  title={game.message ?? undefined}
+                >
+                  Players unavailable
+                </span>
+              ))}
+            {server.uptimeSeconds !== null && (
+              <span className="text-xs text-muted-foreground font-mono">
+                Up {formatDuration(server.uptimeSeconds)}
+              </span>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div
+            className="flex items-center gap-2 flex-shrink-0"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {confirmingDelete ? (
+              <>
+                <span className="text-xs text-muted-foreground">
+                  Delete server and its data?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingDelete(false)
+                    onAction(server, 'delete')
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold hover:bg-red-500/20 transition-colors"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  className="px-3 py-1.5 rounded-md border border-border bg-secondary text-xs font-medium text-secondary-foreground hover:text-foreground"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {server.actions.canStart && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onAction(server, 'start')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-status-running/10 border border-status-running/30 text-status-running text-xs font-semibold hover:bg-status-running/20 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <svg
+                      className="w-3 h-3"
+                      fill="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                    {pendingAction === 'start' ? 'Starting…' : 'Start'}
+                  </button>
+                )}
+                {server.actions.canStop && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onAction(server, 'stop')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold hover:bg-red-500/20 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <svg
+                      className="w-3 h-3"
+                      fill="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M6 6h12v12H6z" />
+                    </svg>
+                    {pendingAction === 'stop' ? 'Stopping…' : 'Stop'}
+                  </button>
+                )}
+                {server.currentOperation && (
+                  <span className="text-xs text-muted-foreground italic px-2">
+                    Working…
+                  </span>
+                )}
+                {server.actions.canDelete && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmingDelete(true)}
+                    className="p-1.5 rounded-md text-muted-foreground hover:text-red-400 hover:bg-secondary transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                    title="Delete server"
+                    aria-label={`Delete ${server.name}`}
+                  >
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                      />
+                    </svg>
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setExpanded((value) => !value)}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              title={expanded ? 'Hide details' : 'Show details'}
+              aria-expanded={expanded}
+              aria-controls={detailsId}
+            >
+              <svg
+                className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 5l7 7-7 7"
+                />
+              </svg>
+            </button>
           </div>
         </div>
-
-        {/* Stats */}
-        <div className="hidden lg:flex flex-col items-end gap-1 flex-shrink-0 text-right">
-          {server.status === 'running' && (
-            <span className="text-xs text-muted-foreground font-mono">
-              {server.players.current}/{server.players.max} players
-            </span>
-          )}
-          {server.uptime && (
-            <span className="text-xs text-muted-foreground font-mono">
-              Up {server.uptime}
-            </span>
-          )}
-          {server.monthlyCost !== undefined && server.monthlyCost > 0 && (
-            <span className="text-xs text-muted-foreground font-mono">
-              ~${server.monthlyCost.toFixed(2)}/mo
-            </span>
-          )}
-          {server.monthlyCost === 0 && (
-            <span className="text-xs text-status-running font-mono">
-              Free (Local)
-            </span>
-          )}
-        </div>
-
-        {/* Actions */}
-        <div
-          className="flex items-center gap-2 flex-shrink-0"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {canStart && (
-            <button
-              onClick={() => onToggle(server.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-status-running/10 border border-status-running/30 text-status-running text-xs font-semibold hover:bg-status-running/20 transition-colors"
-            >
-              <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-              Start
-            </button>
-          )}
-          {canStop && (
-            <button
-              onClick={() => onToggle(server.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold hover:bg-red-500/20 transition-colors"
-            >
-              <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M6 6h12v12H6z" />
-              </svg>
-              Stop
-            </button>
-          )}
-          {busy && (
-            <span className="text-xs text-muted-foreground italic px-2">
-              Working…
-            </span>
-          )}
-          <button
-            onClick={() => onSelect(server.id)}
-            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-            title="View details"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 5l7 7-7 7"
-              />
-            </svg>
-          </button>
-        </div>
       </div>
+
+      {(operation || expanded) && (
+        <div
+          id={detailsId}
+          className="space-y-3 border-t border-border px-4 py-3"
+        >
+          {operation && (
+            <ServerOperationProgress
+              operation={operation}
+              expanded={expanded}
+            />
+          )}
+          {expanded && (
+            <ServerMonitoringDetails monitoring={server.monitoring} />
+          )}
+        </div>
+      )}
     </div>
   )
 }

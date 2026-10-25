@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -38,15 +39,150 @@ public sealed partial class DockerComposeRuntime(
     [GeneratedRegex(@"(?i)(password|passwd|secret|token|api[_-]?key|credential)(\s*[=:]\s*)\S+", RegexOptions.CultureInvariant)]
     private static partial Regex SecretPattern();
 
+    [GeneratedRegex("^[0-9a-f]{12,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ContainerIdPattern();
+
+    [GeneratedRegex(@"^\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?i?B|[kKMGT]B)\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex SizePattern();
+
     private readonly ConcurrentDictionary<string, DeploymentContext> deployments = new();
 
     private ContainerRuntimeOptions Options => runtimeOptions.Value;
 
-    public async Task<ContainerDeployment> StartAsync(
+    public Task<ContainerDeployment> StartAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken) =>
+        DeployAsync(
+            request,
+            ["up", "--detach", "--no-build", "--quiet-pull"],
+            "Starting the test deployment timed out.",
+            "The test deployment could not be started",
+            cancellationToken);
+
+    public Task<ContainerDeployment> CreateAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken) =>
+        DeployAsync(
+            request,
+            ["up", "--no-start", "--no-build", "--quiet-pull"],
+            "Creating the deployment timed out.",
+            "The deployment could not be created",
+            cancellationToken);
+
+    public Task<ContainerDeployment> AttachAsync(
         ContainerDeploymentRequest request,
         CancellationToken cancellationToken)
     {
         Options.Validate();
+        var context = CreateContext(request);
+        PrepareDockerConfiguration(context);
+        if (!File.Exists(context.EmptyEnvFile))
+        {
+            File.WriteAllText(context.EmptyEnvFile, string.Empty);
+        }
+
+        deployments[context.ProjectName] = context;
+        return Task.FromResult(new ContainerDeployment(context.ProjectName));
+    }
+
+    public async Task StartExistingAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var result = await ComposeAsync(context, ["start"], Options.StartTimeout, cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut)
+        {
+            logger.LogWarning(
+                "Starting deployment {Project} failed: {Error}",
+                context.ProjectName,
+                Summarize(result.StandardError, context));
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.StartFailed,
+                result.TimedOut ? "Starting the deployment timed out." : "The deployment could not be started.");
+        }
+    }
+
+    public async Task<ContainerResourceUsage> GetResourceUsageAsync(
+        ContainerDeployment deployment,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var ids = await ComposeAsync(context, ["ps", "--quiet"], Options.CommandTimeout, cancellationToken);
+        if (ids.ExitCode != 0 || ids.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The deployment's containers could not be listed.");
+        }
+
+        var containers = ids.StandardOutput
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(id => ContainerIdPattern().IsMatch(id))
+            .ToArray();
+        if (containers.Length == 0)
+        {
+            return new ContainerResourceUsage(null, null, null);
+        }
+
+        var stats = await RunDockerAsync(
+            context,
+            ["stats", "--no-stream", "--no-trunc", "--format", "{{json .}}", .. containers],
+            Options.CommandTimeout,
+            cancellationToken);
+        if (stats.ExitCode != 0 || stats.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The deployment's resource usage could not be read.");
+        }
+
+        return ParseResourceUsage(stats.StandardOutput);
+    }
+
+    private async Task<ContainerDeployment> DeployAsync(
+        ContainerDeploymentRequest request,
+        IReadOnlyList<string> upCommand,
+        string timeoutMessage,
+        string failureMessage,
+        CancellationToken cancellationToken)
+    {
+        Options.Validate();
+        var context = CreateContext(request);
+
+        PrepareDockerConfiguration(context);
+        await EnsureAvailableAsync(context, cancellationToken);
+
+        var hardened = await PrepareHardenedConfigurationAsync(request, context, cancellationToken);
+        await File.WriteAllTextAsync(context.HardenedFile, hardened, Encoding.UTF8, cancellationToken);
+
+        deployments[context.ProjectName] = context;
+        try
+        {
+            var result = await ComposeAsync(context, upCommand, Options.StartTimeout, cancellationToken);
+            if (result.TimedOut)
+            {
+                throw new ContainerRuntimeException(ContainerFailureKind.StartFailed, timeoutMessage);
+            }
+
+            if (result.ExitCode != 0)
+            {
+                throw new ContainerRuntimeException(
+                    ContainerFailureKind.StartFailed,
+                    $"{failureMessage}: {Summarize(result.StandardError, context)}");
+            }
+        }
+        catch
+        {
+            // A failed or cancelled start may leave a partial deployment behind.
+            await RemoveQuietlyAsync(context);
+            deployments.TryRemove(context.ProjectName, out _);
+            throw;
+        }
+
+        return new ContainerDeployment(context.ProjectName);
+    }
+
+    private static DeploymentContext CreateContext(ContainerDeploymentRequest request)
+    {
         if (request.Workspace is not LocalWorkspaceDirectory workspace)
         {
             throw new ContainerRuntimeException(
@@ -60,48 +196,13 @@ public sealed partial class DockerComposeRuntime(
         }
 
         var projectName = $"playvia-{request.Purpose}-{request.OperationId:N}";
-        var context = new DeploymentContext(
+        return new DeploymentContext(
             projectName,
             workspace.ContentPath,
             Path.Combine(workspace.ControlPath, HardenedFileName),
             Path.Combine(workspace.ControlPath, EmptyEnvFileName),
             workspace.ControlPath,
             Path.Combine(workspace.ControlPath, "docker-config"));
-
-        PrepareDockerConfiguration(context);
-        await EnsureAvailableAsync(context, cancellationToken);
-
-        var hardened = await PrepareHardenedConfigurationAsync(request, context, cancellationToken);
-        await File.WriteAllTextAsync(context.HardenedFile, hardened, Encoding.UTF8, cancellationToken);
-
-        deployments[projectName] = context;
-        try
-        {
-            var result = await ComposeAsync(
-                context, ["up", "--detach", "--no-build", "--quiet-pull"], Options.StartTimeout, cancellationToken);
-            if (result.TimedOut)
-            {
-                throw new ContainerRuntimeException(
-                    ContainerFailureKind.StartFailed,
-                    "Starting the test deployment timed out.");
-            }
-
-            if (result.ExitCode != 0)
-            {
-                throw new ContainerRuntimeException(
-                    ContainerFailureKind.StartFailed,
-                    $"The test deployment could not be started: {Summarize(result.StandardError, context)}");
-            }
-        }
-        catch
-        {
-            // A failed or cancelled start may leave a partial deployment behind.
-            await RemoveQuietlyAsync(context);
-            deployments.TryRemove(projectName, out _);
-            throw;
-        }
-
-        return new ContainerDeployment(projectName);
     }
 
     public async Task<ContainerDeploymentStatus> InspectAsync(
@@ -118,7 +219,7 @@ public sealed partial class DockerComposeRuntime(
                 "The deployment's status could not be read.");
         }
 
-        return new ContainerDeploymentStatus(ParseStatus(result.StandardOutput));
+        return new ContainerDeploymentStatus(ParseStatus(result.StandardOutput), Options.ProbeHost);
     }
 
     public async Task WaitUntilReadyAsync(
@@ -517,6 +618,76 @@ public sealed partial class DockerComposeRuntime(
                 health,
                 ports);
         }).ToList();
+    }
+
+    // Sums `docker stats` lines; values Docker does not report stay null.
+    public static ContainerResourceUsage ParseResourceUsage(string output)
+    {
+        double? cpu = null;
+        long? used = null;
+        long? limit = null;
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            JsonElement element;
+            try
+            {
+                using var document = JsonDocument.Parse(line);
+                element = document.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            var cpuText = GetString(element, "CPUPerc").TrimEnd('%');
+            if (double.TryParse(cpuText, NumberStyles.Float, CultureInfo.InvariantCulture, out var cpuValue))
+            {
+                cpu = (cpu ?? 0) + cpuValue;
+            }
+
+            var memory = GetString(element, "MemUsage").Split('/', 2);
+            if (memory.Length == 2 &&
+                TryParseSize(memory[0], out var usedBytes) &&
+                TryParseSize(memory[1], out var limitBytes))
+            {
+                used = (used ?? 0) + usedBytes;
+                limit = (limit ?? 0) + limitBytes;
+            }
+        }
+
+        return new ContainerResourceUsage(cpu is null ? null : Math.Round(cpu.Value, 2), used, limit);
+    }
+
+    private static bool TryParseSize(string text, out long bytes)
+    {
+        bytes = 0;
+        var match = SizePattern().Match(text);
+        if (!match.Success ||
+            !double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            return false;
+        }
+
+        var multiplier = match.Groups[2].Value switch
+        {
+            "B" => 1d,
+            "KiB" => 1024d,
+            "MiB" => 1024d * 1024,
+            "GiB" => 1024d * 1024 * 1024,
+            "TiB" => 1024d * 1024 * 1024 * 1024,
+            "kB" or "KB" => 1000d,
+            "MB" => 1000d * 1000,
+            "GB" => 1000d * 1000 * 1000,
+            "TB" => 1000d * 1000 * 1000 * 1000,
+            _ => 0
+        };
+        if (multiplier == 0)
+        {
+            return false;
+        }
+
+        bytes = (long)(value * multiplier);
+        return true;
     }
 
     private static string GetString(JsonElement element, string name) =>

@@ -22,8 +22,13 @@ public sealed class ServerInstance : Entity, IOwnedEntity, ISoftDeletable
     public ServerRuntimeState RuntimeState { get; set; }
         = ServerRuntimeState.Unknown;
 
+    // Opaque runtime handle (for Test mode the Compose project name).
     public string? RuntimeId { get; set; }
     public string RuntimeMetadataJson { get; set; } = "{}";
+
+    // When the runtime was last verified running; null whenever it is not
+    // running. The backend derives uptime from it.
+    public DateTimeOffset? RunningSince { get; set; }
 
     public DateTimeOffset? DeletedAt { get; set; }
 

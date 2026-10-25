@@ -466,6 +466,9 @@ Garbage collection must check both database references and external storage and 
 | `Local`         | User-controlled local execution environment with an agent.      |
 | `Byoc`          | User-provided remote infrastructure connected through an agent. |
 | `PlayViaHosted` | Environment allocated and managed by PlayVia.                   |
+| `Test`          | Development/testing only: Docker on the machine running the API. |
+
+The enum is `HostingMode` (`DeploymentTarget.HostingMode`). A hosting mode is not a cloud provider: `HostingProvider` rows (seeded, all disabled: AWS, Azure, Hetzner) describe provider integrations that BYOC or PlayVia-hosted targets may reference through `DeploymentTarget.HostingProviderId`. **Implemented:** only `Test` deploys; every user gets one implicit Test target on first use. It is enabled only when `ServerLifecycle:TestHostingEnabled` is true (Development configuration). `Local`, `Byoc` and `PlayViaHosted` have strategies that reject every operation with a clear "not available yet" message.
 
 The baseline models one registered agent per target. Reconnecting or upgrading an agent should normally retain that registration instead of creating duplicate target agents.
 
@@ -567,7 +570,26 @@ The intended flow is:
 6. Authorized progress/results update the operation and verified runtime state.
 7. The UI reads operation progress and instance state separately.
 
-`ServerOperation` is the durable command ledger. A database insert is not evidence that work was delivered or executed. A dispatch loop, restart recovery, and agent protocol still need implementation.
+`ServerOperation` is the durable command ledger. A database insert is not evidence that work was delivered or executed. The agent protocol still needs implementation.
+
+### Implemented lifecycle pipeline
+
+`ServerLifecycleService` validates a request, saves intent and a `Pending` operation in one transaction and dispatches it to Hangfire (`servers` queue, no automatic retries). `ServerLifecyclePipeline` claims the operation with a row-version compare-and-swap (`Pending` -> `Running`); a duplicate dispatch of an already running operation does nothing. At most one operation per instance may be `Pending` or `Running`, enforced by `ServerLifecyclePolicy` and a filtered unique index. Start, stop and delete requests accept an optional idempotency key scoped to the instance; create requests use a key scoped to the requesting user.
+
+Each operation persists its current `Stage`, a stable `StageCode`, a safe `StatusMessage`, and on failure `ErrorCode`, `ErrorMessage` and safe `IssuesJson`. A stage counts as completed only when the next one has been entered. Stages per type:
+
+| Type     | Stages                                                                                                                           |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Create` | `validating_request`, `resolving_version`, `preparing_artifacts`, `applying_configuration`, `creating_container`, `starting_server`, `verifying_runtime` |
+| `Start`  | `validating_request`, `starting_server`, `verifying_runtime`                                                                     |
+| `Stop`   | `validating_request`, `stopping_server`, `verifying_runtime` (shutdown confirmed by inspection)                                  |
+| `Delete` | `validating_request`, `removing_resources`, `verifying_runtime` (removal confirmed by inspection)                                 |
+
+Failures are classified (for example `configuration_invalid`, `version_unavailable`, `artifacts_unavailable`, `container_runtime_unavailable`, `container_policy_violation`, `container_create_failed`, `server_start_failed`, `server_not_ready`, `server_stop_failed`, `server_remove_failed`, `operation_timed_out`, `operation_cancelled`, `operation_interrupted`). Messages never contain runtime output, paths, container IDs or configuration values; details go to the server log with the operation and correlation IDs. A failed `Create` removes whatever it created; a cleanup failure is added as a `cleanup_failed` issue without replacing the primary error. After any failure the runtime is inspected again and the observed state is recorded (`Unknown` when it cannot be verified).
+
+Recovery policy: every minute, `Pending` operations older than one minute are dispatched again, and `Running` operations older than `ServerLifecycle:StaleRunningAge` (25 minutes; longer than the 20-minute `OperationTimeout`) are finished as `operation_interrupted` after re-observing the runtime. Nothing is executed twice.
+
+Readiness for `Running` (Test hosting): the declared container health check of the monitored service when it has one, otherwise a TCP connection to the version's game port, otherwise every container running and none unhealthy.
 
 ### Operation types
 
@@ -613,7 +635,7 @@ For semester one, begin with a serialized executor and explicit recovery policy.
 
 Check ownership, visibility/access, game activity, definition status, version status, quota, target ownership, and target readiness. Validate submitted values against the selected version and validate access to every referenced secret.
 
-Create an instance pinned to that version and target. Set configuration revision to 1. The initial create workflow provisions a stopped server; automatically starting it is a separate product behavior to decide or an explicitly requested subsequent start operation.
+Create an instance pinned to that version and target. Set configuration revision to 1. **Decided:** the create workflow provisions and then starts the server; its desired state is `Running` from acceptance. The Create Server wizard submits the request, reports that creation has started (not finished) and opens My Servers after about five seconds.
 
 ### Start
 
@@ -660,6 +682,18 @@ A stopped server is not a deleted server. Persistent volumes, backups, and retai
 Use explicit active-list predicates rather than a global soft-delete filter that hides rows from cleanup workers. Retained deleted-instance rows still reference their definition version; artifact cleanup must honor those foreign keys until instance-history retention allows removal.
 
 Hard deletion of definitions, versions, targets, or artifacts is blocked while retained dependent records require them. Physical account deletion and removal/anonymization of audit references need a separate retention policy.
+
+**Implemented (Test hosting):** deletion stops and removes the instance's containers, networks and named volumes (its game data) and its durable workspace, confirms removal by inspection, then sets runtime state `Deleted` and `DeletedAt`. A failed deletion keeps desired state `Deleted` and can be requested again.
+
+### Drafts
+
+`ServerDraft` stores Create Server wizard selections: version, name, configuration values, hosting mode and optional target and provider. Saving a draft creates no instance, operation or infrastructure, and deleting it removes only the draft row. Draft values are checked structurally on save (a draft may be incomplete) and fully, like any create request, when the draft is launched; a draft whose version is no longer offered is listed as not launchable. Every draft request is owner-scoped; another user's draft is reported as missing.
+
+### Monitoring
+
+Monitoring returns point-in-time snapshots and never changes lifecycle state. Container monitoring (`IContainerMonitor`) goes through the hosting mode's deployment strategy and reports running state, health, CPU and memory as the runtime provides them. Game monitoring (`IGameMonitor`) uses the adapter named in `ServerDefinitionVersion.MonitoringConfigurationJson`, which is separate from the user manifest, validated at upload against the registered adapters and frozen with the version, for example `{"game":{"type":"minecraft-slp","service":"minecraft","port":25565}}`. The Minecraft Server List Ping adapter reports version, protocol, online and maximum players and the MOTD; SLP cannot provide TPS or mod state, so those are not reported. Snapshots are cached for 10 seconds, bounded in concurrency and time, and a failure only affects that server's snapshot.
+
+The My Servers API calculates uptime from `ServerInstance.RunningSince` at request time and returns aggregates (total, running, online players); the monthly cost is a labelled placeholder until billing exists. The page refreshes through ordinary REST polling (30 seconds by default, configurable per browser).
 
 ## 14. Archiving, quotas, and creator cleanup
 
@@ -746,8 +780,8 @@ Resolve these when implementing the relevant feature; do not treat them as exist
 | Authentication    | User login/session or token scheme, agent credential protocol, and exact user/agent identity claims.                                                                                                             |
 | Manifest contract | Schema evolution beyond version 1, token targets other than file tokens (for example arguments or per-instance environment injection), and destination-format escaping of user-supplied values at deploy time. |
 | Packaging         | Reproducible builds, execution approval for real instances, pinned external runtime dependencies, and a Docker-outside-of-Docker bind-mount path mapping for package bind mounts.                                |
-| Runtime readiness | Readiness criteria and probes for real server instances (the upload smoke test already uses a request-supplied `ComposeHealthCheck`, `Tcp`, or `Http` probe), and other container runtimes.                      |
-| Delivery/recovery | Dispatch protocol, acknowledgments, retry limits, timeouts, restart handling, and future lease fields.                                                                                                           |
+| Runtime readiness | Readiness for non-Test hosting modes (Test hosting is decided, see section 10) and for real server instances beyond (the upload smoke test already uses a request-supplied `ComposeHealthCheck`, `Tcp`, or `Http` probe), and other container runtimes.                      |
+| Delivery/recovery | Agent dispatch protocol and acknowledgments, executor leases for faster restart recovery (Test hosting uses Hangfire, atomic claims and the stale-age recovery of section 10).                                                                                                           |
 | Configuration     | Hot-reload/restart/reprovision rules, applied-revision reporting, and rollback/history requirements.                                                                                                             |
 | Retention         | Instance/operation history, game data, backups, retired versions, scheduling and enabling the storage cleanup (`CleanupAbandonedAsync`) with a grace period, and account deletion.                               |
 | Quotas            | Per-user active-resource counts, retained-storage accounting, product limits above the technical upload defaults, and administrator overrides.                                                                   |

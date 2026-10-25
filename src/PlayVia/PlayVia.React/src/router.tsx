@@ -74,9 +74,8 @@ export const router = createBrowserRouter([
       {
         path: '/games/:gameId/server-definitions/:serverDefinitionId/create',
         lazy: async () => {
-          const module = await import(
-            './pages/CreateServerWithServerDefinitionPage'
-          )
+          const module =
+            await import('./pages/CreateServerWithServerDefinitionPage')
           return {
             Component: () => (
               <RequireAuth>

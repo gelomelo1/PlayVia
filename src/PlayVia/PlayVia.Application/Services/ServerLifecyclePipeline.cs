@@ -1,0 +1,580 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Exceptions;
+using PlayVia.Application.Interfaces;
+using PlayVia.Application.Validations;
+using PlayVia.Domain.Enums;
+
+namespace PlayVia.Application.Services;
+
+// Executes one persisted server operation as an ordered pipeline modelled on
+// VersionUploadPipeline: every stage is reported before its work begins, a
+// stage counts as completed only when the next one is entered, expected
+// failures carry a stable code and a safe message, and cleanup problems are
+// added as issues instead of replacing the primary error.
+//
+// Consistency: runtime work cannot share a transaction with the database. The
+// claim (Pending -> Running) is atomic, so a repeated dispatch never repeats
+// side effects; every runtime observation is persisted as soon as it is made;
+// and a failed Create removes whatever it created, which the deterministic
+// deployment name makes possible even after a crash.
+public sealed class ServerLifecyclePipeline(
+    IServerLifecycleRepository repository,
+    IServerOperationProgressReporter reporter,
+    IDeploymentStrategyResolver strategies,
+    ServerConfigurationResolver configurationResolver,
+    IGameMonitorRegistry monitorRegistry,
+    ServerLifecycleOptions options,
+    TimeProvider timeProvider,
+    ILogger<ServerLifecyclePipeline> logger) : IServerLifecyclePipeline
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public async Task ExecuteAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        var claim = await repository.ClaimAsync(operationId, timeProvider.GetUtcNow(), cancellationToken);
+        switch (claim.Outcome)
+        {
+            case ClaimOutcome.Claimed:
+                break;
+            case ClaimOutcome.AlreadyRunning:
+                // Another executor owns it, or one was interrupted. Either way
+                // its side effects are never repeated here; the recovery job
+                // finishes operations that exceed their execution time.
+                logger.LogWarning("Server operation {OperationId} is already running; not executing it again.", operationId);
+                return;
+            default:
+                logger.LogInformation(
+                    "Server operation {OperationId} is {Outcome}; nothing to execute.", operationId, claim.Outcome);
+                return;
+        }
+
+        var execution = claim.Execution!;
+        var run = new OperationRun(execution);
+        using var scope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["OperationId"] = execution.OperationId,
+            ["CorrelationId"] = execution.CorrelationId,
+            ["ServerId"] = execution.ServerInstanceId
+        });
+
+        using var timeout = new CancellationTokenSource(options.OperationTimeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        try
+        {
+            await (execution.Type switch
+            {
+                ServerOperationType.Create => CreateAsync(run, linked.Token),
+                ServerOperationType.Start => StartAsync(run, linked.Token),
+                ServerOperationType.Stop => StopAsync(run, linked.Token),
+                ServerOperationType.Delete => DeleteAsync(run, linked.Token),
+                _ => throw new LifecycleStepException(
+                    "operation_not_supported", "This operation is not supported.")
+            });
+
+            await TryAsync(
+                () => reporter.ReportSucceededAsync(execution.OperationId, null, CancellationToken.None),
+                run,
+                "report success");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await FailAsync(run, "operation_cancelled", "The operation was cancelled before it finished.", [], cancelled: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            await FailAsync(
+                run,
+                "operation_timed_out",
+                $"The operation did not finish within {(int)options.OperationTimeout.TotalMinutes} minutes.",
+                [],
+                cancelled: false);
+        }
+        catch (LifecycleStepException exception)
+        {
+            await FailAsync(run, exception.ErrorCode, exception.Message, exception.Issues, cancelled: false);
+        }
+        catch (DeploymentException exception)
+        {
+            var (code, message) = Classify(exception);
+            await FailAsync(run, code, message, exception.Issues, cancelled: false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Server operation {OperationId} failed unexpectedly at {Stage}.",
+                execution.OperationId,
+                run.Stage);
+            await FailAsync(
+                run,
+                "lifecycle_internal_error",
+                "The operation failed because of an internal error. Try again later.",
+                [],
+                cancelled: false);
+        }
+    }
+
+    public async Task RecoverAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        var execution = await repository.GetExecutionAsync(operationId, cancellationToken);
+        if (execution is null)
+        {
+            return;
+        }
+
+        var run = new OperationRun(execution) { Stage = execution.Stage, ResourcesMayExist = true };
+        await FailAsync(
+            run,
+            "operation_interrupted",
+            "The operation was interrupted before it finished. The server's state was checked again; you can retry the action.",
+            [],
+            cancelled: false);
+    }
+
+    private async Task CreateAsync(OperationRun run, CancellationToken cancellationToken)
+    {
+        var execution = run.Execution;
+
+        // Stage 1 - the request is re-validated: the version may have changed state.
+        await EnterAsync(run, ServerOperationStage.ValidatingRequest, cancellationToken);
+        if (strategies.GetUnavailableReason(execution.HostingMode) is { } unavailable)
+        {
+            throw new LifecycleStepException("hosting_mode_unavailable", unavailable);
+        }
+
+        var configuration = ServerRequestValidator.DeserializeConfiguration(execution.ConfigurationJson);
+        var resolution = configurationResolver.Resolve(execution.UserManifestJson, configuration);
+        Require("configuration_invalid", "The server configuration is invalid.", resolution.Issues);
+
+        // Stage 2 - the exact pinned version, never "latest".
+        await EnterAsync(run, ServerOperationStage.ResolvingVersion, cancellationToken);
+        var resolved = ParseResolvedManifest(execution.ResolvedManifestJson)
+            ?? throw new LifecycleStepException(
+                "version_unavailable",
+                "The selected server definition version cannot be deployed. Choose another version.");
+        if (execution.Files.Count == 0)
+        {
+            throw new LifecycleStepException(
+                "artifacts_unavailable",
+                "This server definition version has no package files. Choose another version.");
+        }
+
+        var strategy = strategies.Resolve(execution.HostingMode);
+        var readiness = ResolveReadiness(execution);
+
+        // Stages 3-5 - the strategy reports artifacts, configuration and container creation.
+        await repository.RecordRuntimeAsync(
+            execution.ServerInstanceId, ServerRuntimeState.Provisioning, timeProvider.GetUtcNow(), cancellationToken);
+        run.ResourcesMayExist = true;
+        var handle = await strategy.CreateAsync(
+            new ServerDeploymentContext(
+                execution.ServerInstanceId,
+                execution.OperationId,
+                execution.HostingMode,
+                resolved,
+                execution.Files,
+                resolution.TokenValues,
+                readiness),
+            (stage, token) => EnterAsync(run, stage, token),
+            cancellationToken);
+        await repository.RecordRuntimeAsync(
+            execution.ServerInstanceId, ServerRuntimeState.Stopped, timeProvider.GetUtcNow(), cancellationToken, handle);
+
+        // Stages 6-7 - start and verify, as for a Start operation.
+        var reference = Reference(execution, handle.RuntimeId, readiness);
+        await StartAndVerifyAsync(run, strategy, reference, cancellationToken);
+    }
+
+    private async Task StartAsync(OperationRun run, CancellationToken cancellationToken)
+    {
+        var (strategy, reference) = await ValidateExistingAsync(run, cancellationToken);
+        await StartAndVerifyAsync(run, strategy, reference, cancellationToken);
+    }
+
+    private async Task StartAndVerifyAsync(
+        OperationRun run,
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        CancellationToken cancellationToken)
+    {
+        await EnterAsync(run, ServerOperationStage.StartingServer, cancellationToken);
+        await repository.RecordRuntimeAsync(
+            reference.ServerInstanceId, ServerRuntimeState.Starting, timeProvider.GetUtcNow(), cancellationToken);
+        await strategy.StartAsync(reference, cancellationToken);
+
+        await EnterAsync(run, ServerOperationStage.VerifyingRuntime, cancellationToken);
+        await strategy.WaitUntilReadyAsync(reference, options.ReadinessTimeout, cancellationToken);
+        await repository.RecordRuntimeAsync(
+            reference.ServerInstanceId, ServerRuntimeState.Running, timeProvider.GetUtcNow(), cancellationToken);
+    }
+
+    private async Task StopAsync(OperationRun run, CancellationToken cancellationToken)
+    {
+        var (strategy, reference) = await ValidateExistingAsync(run, cancellationToken);
+
+        await EnterAsync(run, ServerOperationStage.StoppingServer, cancellationToken);
+        await repository.RecordRuntimeAsync(
+            reference.ServerInstanceId, ServerRuntimeState.Stopping, timeProvider.GetUtcNow(), cancellationToken);
+        await strategy.StopAsync(reference, cancellationToken);
+
+        // Shutdown is confirmed by observation, never assumed from the request.
+        await EnterAsync(run, ServerOperationStage.VerifyingRuntime, cancellationToken);
+        var observation = await strategy.InspectAsync(reference, includeResourceUsage: false, cancellationToken);
+        if (observation.AnyRunning)
+        {
+            throw new DeploymentException(
+                DeploymentFailureKind.StopFailed,
+                "The server is still running after the stop request. Try stopping it again.");
+        }
+
+        await repository.RecordRuntimeAsync(
+            reference.ServerInstanceId, ServerRuntimeState.Stopped, timeProvider.GetUtcNow(), cancellationToken);
+    }
+
+    private async Task DeleteAsync(OperationRun run, CancellationToken cancellationToken)
+    {
+        var execution = run.Execution;
+        await EnterAsync(run, ServerOperationStage.ValidatingRequest, cancellationToken);
+        var reference = Reference(execution, execution.RuntimeId, ResolveReadiness(execution));
+        var strategy = strategies.Resolve(execution.HostingMode);
+
+        await EnterAsync(run, ServerOperationStage.RemovingResources, cancellationToken);
+        await repository.RecordRuntimeAsync(
+            execution.ServerInstanceId, ServerRuntimeState.Deleting, timeProvider.GetUtcNow(), cancellationToken);
+        var provisioned = true;
+        try
+        {
+            run.ResourcesMayExist = true;
+            await strategy.DeleteAsync(reference, cancellationToken);
+        }
+        catch (DeploymentException exception) when (
+            exception.Kind == DeploymentFailureKind.Unsupported && execution.RuntimeId is null)
+        {
+            // Nothing was ever provisioned for an unsupported hosting mode.
+            provisioned = false;
+            run.ResourcesMayExist = false;
+        }
+
+        await EnterAsync(run, ServerOperationStage.VerifyingRuntime, cancellationToken);
+        if (provisioned)
+        {
+            var observation = await strategy.InspectAsync(reference, includeResourceUsage: false, cancellationToken);
+            if (observation.Exists)
+            {
+                throw new DeploymentException(
+                    DeploymentFailureKind.RemoveFailed,
+                    "Some server resources still exist after removal. Try deleting the server again.");
+            }
+        }
+
+        await repository.MarkDeletedAsync(execution.ServerInstanceId, timeProvider.GetUtcNow(), cancellationToken);
+    }
+
+    private async Task<(IDeploymentStrategy Strategy, ServerRuntimeReference Reference)> ValidateExistingAsync(
+        OperationRun run,
+        CancellationToken cancellationToken)
+    {
+        var execution = run.Execution;
+        await EnterAsync(run, ServerOperationStage.ValidatingRequest, cancellationToken);
+        if (execution.RuntimeId is null)
+        {
+            throw new LifecycleStepException(
+                "server_not_provisioned",
+                "This server has no runtime resources. Delete it and create it again.");
+        }
+
+        var strategy = strategies.Resolve(execution.HostingMode);
+        var reference = Reference(execution, execution.RuntimeId, ResolveReadiness(execution));
+        // From here on a failure re-observes the runtime to record its real state.
+        run.ResourcesMayExist = true;
+        var observation = await strategy.InspectAsync(reference, includeResourceUsage: false, cancellationToken);
+        if (!observation.Exists)
+        {
+            throw new LifecycleStepException(
+                "server_resources_missing",
+                "The server's container no longer exists. Delete the server and create it again.");
+        }
+
+        return (strategy, reference);
+    }
+
+    // Records the failure and the state the runtime is actually in. Cleanup
+    // problems are added as issues; they never replace the original error.
+    private async Task FailAsync(
+        OperationRun run,
+        string errorCode,
+        string message,
+        IReadOnlyList<ServerIssue> issues,
+        bool cancelled)
+    {
+        var execution = run.Execution;
+        var allIssues = issues.ToList();
+        using var cleanupTimeout = new CancellationTokenSource(options.CleanupTimeout);
+        var token = cleanupTimeout.Token;
+
+        IDeploymentStrategy? strategy = null;
+        try
+        {
+            strategy = strategies.Resolve(execution.HostingMode);
+        }
+        catch (DeploymentException)
+        {
+            // No strategy means nothing could have been provisioned.
+        }
+
+        var reference = Reference(execution, execution.RuntimeId, SafeReadiness(execution));
+        ServerRuntimeState? observed = null;
+        var deleted = false;
+
+        if (strategy is not null && run.ResourcesMayExist)
+        {
+            if (execution.Type == ServerOperationType.Create)
+            {
+                // A failed creation leaves nothing behind: remove what it created.
+                try
+                {
+                    await strategy.DeleteAsync(reference, token);
+                    await TryAsync(
+                        () => repository.RecordRuntimeAsync(
+                            execution.ServerInstanceId,
+                            ServerRuntimeState.Failed,
+                            timeProvider.GetUtcNow(),
+                            CancellationToken.None,
+                            clearHandle: true),
+                        run,
+                        "record failed creation");
+                    observed = ServerRuntimeState.Failed;
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(
+                        exception,
+                        "Cleanup after failed creation {OperationId} of server {ServerId} failed.",
+                        execution.OperationId,
+                        execution.ServerInstanceId);
+                    allIssues.Add(new ServerIssue(
+                        "cleanup_failed",
+                        "Some resources of the failed server could not be removed. Delete the server to retry the cleanup."));
+                    observed = ServerRuntimeState.Failed;
+                }
+            }
+            else
+            {
+                if (execution.Type == ServerOperationType.Start && errorCode == "server_not_ready")
+                {
+                    // A server that never became ready is stopped rather than left half-started.
+                    try
+                    {
+                        await strategy.StopAsync(reference, token);
+                    }
+                    catch (Exception exception)
+                    {
+                        logger.LogWarning(exception, "Stopping server {ServerId} after a failed start failed.", execution.ServerInstanceId);
+                        allIssues.Add(new ServerIssue(
+                            "cleanup_failed",
+                            "The server could not be stopped after the failed start. Stop it manually before retrying."));
+                    }
+                }
+
+                observed = await ObserveAsync(strategy, reference, execution, token);
+                if (observed == ServerRuntimeState.Deleted)
+                {
+                    deleted = true;
+                }
+                else if (execution.Type == ServerOperationType.Start && observed == ServerRuntimeState.Stopped)
+                {
+                    // The runtime failure is established: starting did not succeed.
+                    observed = ServerRuntimeState.Failed;
+                }
+            }
+        }
+        else if (execution.Type == ServerOperationType.Create)
+        {
+            observed = ServerRuntimeState.Failed;
+        }
+
+        if (deleted)
+        {
+            await TryAsync(
+                () => repository.MarkDeletedAsync(execution.ServerInstanceId, timeProvider.GetUtcNow(), CancellationToken.None),
+                run,
+                "record deletion");
+        }
+        else if (observed is { } state)
+        {
+            await TryAsync(
+                () => repository.RecordRuntimeAsync(
+                    execution.ServerInstanceId, state, timeProvider.GetUtcNow(), CancellationToken.None),
+                run,
+                "record observed state");
+        }
+
+        logger.LogWarning(
+            "Server operation {OperationId} ({Type}) failed at {Stage} with {ErrorCode}.",
+            execution.OperationId,
+            execution.Type,
+            run.Stage,
+            errorCode);
+
+        await TryAsync(
+            () => reporter.ReportFailedAsync(
+                execution.OperationId,
+                new ServerOperationFailure(run.Stage, errorCode, message, allIssues, cancelled),
+                CancellationToken.None),
+            run,
+            "report failure");
+    }
+
+    // The actual runtime state after a failure; Unknown when it cannot be verified.
+    private async Task<ServerRuntimeState> ObserveAsync(
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        ServerOperationExecution execution,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var observation = await strategy.InspectAsync(reference, includeResourceUsage: false, cancellationToken);
+            if (!observation.Exists)
+            {
+                return execution.Type == ServerOperationType.Delete
+                    ? ServerRuntimeState.Deleted
+                    : ServerRuntimeState.Failed;
+            }
+
+            if (execution.Type == ServerOperationType.Delete)
+            {
+                return ServerRuntimeState.Failed;
+            }
+
+            return observation.AnyRunning ? ServerRuntimeState.Running : ServerRuntimeState.Stopped;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The state of server {ServerId} could not be observed.", execution.ServerInstanceId);
+            return ServerRuntimeState.Unknown;
+        }
+    }
+
+    private ServerReadiness ResolveReadiness(ServerOperationExecution execution)
+    {
+        var monitoring = monitorRegistry.Parse(execution.MonitoringConfigurationJson);
+        if (!monitoring.IsValid)
+        {
+            logger.LogWarning(
+                "The monitoring configuration of version {VersionId} is invalid; using the container readiness criterion.",
+                execution.ServerDefinitionVersionId);
+        }
+
+        return ServerReadiness.From(monitoring.Configuration);
+    }
+
+    private ServerReadiness SafeReadiness(ServerOperationExecution execution)
+    {
+        try
+        {
+            return ResolveReadiness(execution);
+        }
+        catch (Exception)
+        {
+            return new ServerReadiness(null, null);
+        }
+    }
+
+    private static ServerRuntimeReference Reference(
+        ServerOperationExecution execution,
+        string? runtimeId,
+        ServerReadiness readiness) =>
+        new(execution.ServerInstanceId, execution.HostingMode, runtimeId, readiness);
+
+    private static ResolvedManifest? ParseResolvedManifest(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ResolvedManifest>(json, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task EnterAsync(OperationRun run, ServerOperationStage stage, CancellationToken cancellationToken)
+    {
+        run.Stage = stage;
+        await reporter.ReportStageAsync(run.Execution.OperationId, stage, cancellationToken);
+    }
+
+    private static void Require(string errorCode, string headline, IReadOnlyList<ServerIssue> issues)
+    {
+        if (issues.Count == 0)
+        {
+            return;
+        }
+
+        var message = issues.Count == 1
+            ? issues[0].Message
+            : $"{headline} {issues.Count} problems were found.";
+        throw new LifecycleStepException(errorCode, message, issues);
+    }
+
+    // Stable codes and safe messages for classified deployment failures.
+    internal static (string Code, string Message) Classify(DeploymentException exception) => exception.Kind switch
+    {
+        DeploymentFailureKind.Unsupported => ("hosting_mode_unavailable", exception.Message),
+        DeploymentFailureKind.RuntimeUnavailable => ("container_runtime_unavailable", exception.Message),
+        DeploymentFailureKind.InvalidConfiguration => ("configuration_invalid", exception.Message),
+        DeploymentFailureKind.MissingArtifacts => ("artifacts_unavailable", exception.Message),
+        DeploymentFailureKind.PolicyViolation => ("container_policy_violation", exception.Message),
+        DeploymentFailureKind.CreateFailed => ("container_create_failed", exception.Message),
+        DeploymentFailureKind.StartFailed => ("server_start_failed", exception.Message),
+        DeploymentFailureKind.NotReady => ("server_not_ready", exception.Message),
+        DeploymentFailureKind.StopFailed => ("server_stop_failed", exception.Message),
+        DeploymentFailureKind.RemoveFailed => ("server_remove_failed", exception.Message),
+        DeploymentFailureKind.Timeout => ("operation_timed_out", exception.Message),
+        _ => ("lifecycle_failed", "The operation failed. Try again later.")
+    };
+
+    private async Task TryAsync(Func<Task> action, OperationRun run, string description)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Server operation {OperationId} step '{Step}' failed.",
+                run.Execution.OperationId,
+                description);
+        }
+    }
+
+    private sealed class OperationRun(ServerOperationExecution execution)
+    {
+        public ServerOperationExecution Execution { get; } = execution;
+        public ServerOperationStage Stage { get; set; } = ServerOperationStage.Queued;
+
+        // True once runtime work may have changed anything outside the database.
+        public bool ResourcesMayExist { get; set; }
+    }
+
+    private sealed class LifecycleStepException(
+        string errorCode,
+        string message,
+        IReadOnlyList<ServerIssue>? issues = null) : Exception(message)
+    {
+        public string ErrorCode { get; } = errorCode;
+        public IReadOnlyList<ServerIssue> Issues { get; } = issues ?? [];
+    }
+}

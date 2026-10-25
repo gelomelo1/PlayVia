@@ -30,6 +30,7 @@ public sealed class VersionUploadPipeline(
     IPackageRenderer renderer,
     ISmokeTestRunner smokeTest,
     IArtifactBlobStore blobStore,
+    IGameMonitorRegistry monitorRegistry,
     PackageLimits limits,
     SmokeTestPolicy smokePolicy,
     ILogger<VersionUploadPipeline> logger) : IVersionUploadPipeline
@@ -113,6 +114,12 @@ public sealed class VersionUploadPipeline(
             cancellationToken);
         Require("target_invalid", "The upload target is not valid.", target.Issues);
         var existingBytes = target.Target!.ExistingLogicalBytes;
+
+        var monitoring = monitorRegistry.Parse(request.MonitoringConfigurationJson);
+        Require(
+            "monitoring_configuration_invalid",
+            "The monitoring configuration is invalid.",
+            monitoring.Issues.Select(issue => new UploadIssue(issue.Code, issue.Message, Property: issue.Property)).ToArray());
 
         // Stage 2 - manifest.
         await EnterAsync(run, VersionUploadStage.ValidatingManifest, cancellationToken);
@@ -203,7 +210,10 @@ public sealed class VersionUploadPipeline(
                 JsonSerializer.Serialize(resolved, ResolvedManifestOptions),
                 manifest.SchemaVersion,
                 hashed,
-                blobs),
+                blobs,
+                monitoring.Configuration is { } configuration
+                    ? GameMonitorRegistry.Serialize(configuration)
+                    : null),
             cancellationToken);
         return saved;
     }

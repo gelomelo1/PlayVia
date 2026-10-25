@@ -6,3 +6,8 @@ only database-mapped entity types here; place domain validation policies in
 class and is mapped by Infrastructure persistence configuration. `Artifact` is
 global immutable file content, `ServerDefinitionVersionFile` maps a version's
 paths to artifacts, and `VersionUploadOperation` records upload status.
+`ServerOperation` records a server lifecycle operation and its user-facing
+pipeline progress. `HostingProvider` is reference data for infrastructure
+provider integrations, independent of a target's hosting mode, and
+`ServerDraft` stores resumable Create Server wizard selections without owning
+any infrastructure.

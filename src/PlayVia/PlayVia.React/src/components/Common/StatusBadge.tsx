@@ -1,25 +1,19 @@
-import type { ServerStatus } from '../../assets/mock/mockData'
+import type { ServerLifecycleStatus } from '../../api/generated/models'
 
 interface StatusBadgeProps {
-  status: ServerStatus
+  status: ServerLifecycleStatus
   size?: 'sm' | 'md'
 }
 
 const STATUS_CONFIG: Record<
-  ServerStatus,
+  ServerLifecycleStatus,
   { dot: string; text: string; label: string; pulse: boolean }
 > = {
-  running: {
-    dot: 'bg-status-running',
-    text: 'text-status-running',
-    label: 'Running',
-    pulse: false,
-  },
-  stopped: {
-    dot: 'bg-status-stopped',
-    text: 'text-status-stopped',
-    label: 'Stopped',
-    pulse: false,
+  creating: {
+    dot: 'bg-status-deploying',
+    text: 'text-status-deploying',
+    label: 'Creating',
+    pulse: true,
   },
   starting: {
     dot: 'bg-status-starting',
@@ -27,22 +21,40 @@ const STATUS_CONFIG: Record<
     label: 'Starting',
     pulse: true,
   },
+  running: {
+    dot: 'bg-status-running',
+    text: 'text-status-running',
+    label: 'Running',
+    pulse: false,
+  },
   stopping: {
     dot: 'bg-status-stopping',
     text: 'text-status-stopping',
     label: 'Stopping',
     pulse: true,
   },
-  deploying: {
-    dot: 'bg-status-deploying',
-    text: 'text-status-deploying',
-    label: 'Deploying',
+  stopped: {
+    dot: 'bg-status-stopped',
+    text: 'text-status-stopped',
+    label: 'Stopped',
+    pulse: false,
+  },
+  deleting: {
+    dot: 'bg-status-stopping',
+    text: 'text-status-stopping',
+    label: 'Deleting',
     pulse: true,
   },
-  error: {
+  failed: {
     dot: 'bg-status-error',
     text: 'text-status-error',
-    label: 'Error',
+    label: 'Failed',
+    pulse: false,
+  },
+  unknown: {
+    dot: 'bg-status-stopped',
+    text: 'text-muted-foreground',
+    label: 'Unknown',
     pulse: false,
   },
 }

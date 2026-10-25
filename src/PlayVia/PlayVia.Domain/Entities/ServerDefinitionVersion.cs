@@ -19,9 +19,14 @@ public sealed class ServerDefinitionVersion : Entity
     public string UserManifestJson { get; set; } = "{}";
     public string? ResolvedManifestJson { get; set; }
 
+    // Validated monitoring adapter selection and settings; separate from the
+    // user-editable configuration in UserManifestJson. Null: no game monitor.
+    public string? MonitoringConfigurationJson { get; set; }
+
     public DateTimeOffset? PublishedAt { get; set; }
 
     public ServerDefinition ServerDefinition { get; set; } = null!;
     public ICollection<ServerDefinitionVersionFile> Files { get; set; } = [];
     public ICollection<ServerInstance> ServerInstances { get; set; } = [];
+    public ICollection<ServerDraft> ServerDrafts { get; set; } = [];
 }

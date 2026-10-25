@@ -10,3 +10,8 @@ YAML, and `ComposeSecurityPolicy` rejects host-affecting settings and enforces
 loopback ports, resource limits, logging and labels. `ContainerRuntimeOptions`
 binds the `ContainerRuntime` section; `ProcessRunner` executes external
 processes. Docker-specific code stays in this folder.
+
+For Test-mode servers the runtime also creates deployments without starting them
+(`CreateAsync`, `docker compose up --no-start`), re-attaches to a deployment from
+its durable workspace after a restart (`AttachAsync`), starts existing
+containers and reads `docker stats` resource usage.

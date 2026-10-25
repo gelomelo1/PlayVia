@@ -79,6 +79,7 @@ dotnet build src/PlayVia/PlayVia.slnx --configuration Release
 npm --prefix src/PlayVia/PlayVia.React run build
 npm --prefix src/PlayVia/PlayVia.React run lint
 npm --prefix src/PlayVia/PlayVia.React run format:check
+npm --prefix src/PlayVia/PlayVia.React run test
 bash src/infrastructure/scripts/ef.sh migrations has-pending-model-changes
 ```
 
@@ -139,6 +140,10 @@ bash src/infrastructure/scripts/migrate.sh
 
 See [database.md](docs/database.md) for credentials, schema changes and database
 operations, and [development.md](docs/development.md) for troubleshooting.
-Billing and game server orchestration are still deferred. Authentication with
+Billing is still deferred. Game servers can be created, started, stopped and
+deleted with the development-only **Test** hosting mode (Docker on the API
+machine) and followed on **My Servers**; see
+[business-logic.md](docs/business-logic.md) and
+[development.md](docs/development.md#test-hosting-and-my-servers). Authentication with
 email confirmation is now available; see [authentication.md](docs/authentication.md)
 for its endpoints and SMTP configuration.

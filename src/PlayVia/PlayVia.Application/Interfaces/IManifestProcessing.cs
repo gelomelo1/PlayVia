@@ -41,6 +41,11 @@ public interface IManifestValueResolver
     SmokeTestValues Resolve(
         UserManifest manifest,
         IReadOnlyDictionary<string, JsonElement> suppliedValues);
+
+    SmokeTestValues Resolve(
+        UserManifest manifest,
+        IReadOnlyDictionary<string, JsonElement> suppliedValues,
+        ConfigurationValueContext context);
 }
 
 public interface IPackageRenderer

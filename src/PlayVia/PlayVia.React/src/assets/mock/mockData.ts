@@ -1,24 +1,3 @@
-export type ServerStatus =
-  'running' | 'stopped' | 'starting' | 'stopping' | 'deploying' | 'error'
-export type Provider = 'aws' | 'azure' | 'local'
-
-export interface Server {
-  id: string
-  name: string
-  gameId: string
-  status: ServerStatus
-  provider: Provider
-  region?: string
-  version: string
-  createdAt: string
-  ip: string
-  port: number
-  players: { current: number; max: number }
-  uptime?: string
-  monthlyCost?: number
-  instanceType?: string
-}
-
 export interface TerminalLine {
   id: string
   time: string
@@ -26,54 +5,6 @@ export interface TerminalLine {
   thread?: string
   message: string
 }
-
-export const SERVERS: Server[] = [
-  {
-    id: 'srv-001',
-    name: 'Survival HQ',
-    gameId: 'minecraft',
-    status: 'running',
-    provider: 'aws',
-    region: 'us-east-1',
-    version: '1.21.1',
-    createdAt: '2024-09-12T10:30:00Z',
-    ip: '54.204.83.117',
-    port: 25565,
-    players: { current: 7, max: 20 },
-    uptime: '14d 6h 32m',
-    monthlyCost: 28.5,
-    instanceType: 't3.medium',
-  },
-  {
-    id: 'srv-002',
-    name: 'Viking Realm',
-    gameId: 'valheim',
-    status: 'stopped',
-    provider: 'local',
-    version: '0.218.15',
-    createdAt: '2024-08-22T15:00:00Z',
-    ip: '192.168.1.50',
-    port: 2456,
-    players: { current: 0, max: 10 },
-    monthlyCost: 0,
-  },
-  {
-    id: 'srv-003',
-    name: 'Dino Park Alpha',
-    gameId: 'ark',
-    status: 'running',
-    provider: 'azure',
-    region: 'eastus',
-    version: '358.23',
-    createdAt: '2024-09-01T08:15:00Z',
-    ip: '20.121.44.209',
-    port: 7777,
-    players: { current: 3, max: 30 },
-    uptime: '26d 4h 12m',
-    monthlyCost: 52.8,
-    instanceType: 'Standard_D2s_v3',
-  },
-]
 
 export const TERMINAL_LOGS: TerminalLine[] = [
   {

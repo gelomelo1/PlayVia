@@ -29,6 +29,9 @@ public sealed class PlayViaDbContext(
     public DbSet<VersionUploadOperation> VersionUploadOperations
         => Set<VersionUploadOperation>();
 
+    public DbSet<HostingProvider> HostingProviders
+        => Set<HostingProvider>();
+
     public DbSet<DeploymentTarget> DeploymentTargets
         => Set<DeploymentTarget>();
 
@@ -39,6 +42,8 @@ public sealed class PlayViaDbContext(
 
     public DbSet<ServerOperation> ServerOperations
         => Set<ServerOperation>();
+
+    public DbSet<ServerDraft> ServerDrafts => Set<ServerDraft>();
 
     public DbSet<Secret> Secrets => Set<Secret>();
 

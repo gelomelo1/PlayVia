@@ -2,16 +2,35 @@ namespace PlayVia.Infrastructure.Storage;
 
 // Local filesystem locations, bound from the "Storage" configuration section
 // (environment: Storage__UploadSourceDirectory, Storage__ArtifactStorageDirectory,
-// Storage__WorkspaceDirectory). All paths must be valid for the process that
-// reads them. Incoming ZIPs, temporary workspaces and permanent blobs must live
-// in three separate, non-nested directories.
+// Storage__WorkspaceDirectory, Storage__ServerDirectory). All paths must be valid
+// for the process that reads them. Incoming ZIPs, temporary workspaces, durable
+// server workspaces and permanent blobs must live in separate, non-nested
+// directories.
 public sealed class LocalStorageOptions
 {
     public const string SectionName = "Storage";
+    public const string DefaultServerDirectoryName = "servers";
 
     public string? UploadSourceDirectory { get; set; }
     public string? ArtifactStorageDirectory { get; set; }
     public string? WorkspaceDirectory { get; set; }
+
+    // Optional; defaults to a "servers" directory beside WorkspaceDirectory.
+    public string? ServerDirectory { get; set; }
+
+    public string ResolveServerDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(ServerDirectory))
+        {
+            return Resolve(ServerDirectory, nameof(ServerDirectory), create: true);
+        }
+
+        var workspaces = ResolveWorkspaceDirectory();
+        var parent = Path.GetDirectoryName(workspaces)
+            ?? throw new InvalidOperationException(
+                $"{SectionName}:{nameof(ServerDirectory)} must be configured when {nameof(WorkspaceDirectory)} is a root directory.");
+        return Resolve(Path.Combine(parent, DefaultServerDirectoryName), nameof(ServerDirectory), create: true);
+    }
 
     public string ResolveArtifactStorageDirectory() =>
         Resolve(ArtifactStorageDirectory, nameof(ArtifactStorageDirectory), create: true);
@@ -68,7 +87,8 @@ public sealed class LocalStorageOptions
         {
             [nameof(UploadSourceDirectory)] = UploadSourceDirectory,
             [nameof(ArtifactStorageDirectory)] = ArtifactStorageDirectory,
-            [nameof(WorkspaceDirectory)] = WorkspaceDirectory
+            [nameof(WorkspaceDirectory)] = WorkspaceDirectory,
+            [nameof(ServerDirectory)] = ServerDirectory
         };
 
         foreach (var (otherName, other) in others)

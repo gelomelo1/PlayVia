@@ -1,6 +1,6 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   useGetApiGames,
   useGetApiGamesIdCreate,
@@ -9,6 +9,8 @@ import {
   useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreate,
   useGetApiGamesGameIdServerDefinitionsServerDefinitionIdCreateVersionId,
 } from '../api/generated/server-definition/server-definition'
+import { useGetApiMyServersDraftsDraftId } from '../api/generated/server-drafts/server-drafts'
+import { InlineAlert } from '../components/Common/InlineAlert'
 import Breadcrumbs from '../components/Common/Breadcrumbs'
 import { NotFoundMessage } from '../components/Common/NotFoundMessage'
 import {
@@ -98,8 +100,27 @@ export function CreateServerWizardPage({
     versionId: string
   }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const wizard = useCreateServerWizard()
-  const { initializeRouteSelection, setData, setEntryStep, setGames } = wizard
+  const {
+    applyDraft,
+    initializeRouteSelection,
+    setData,
+    setEntryStep,
+    setGames,
+  } = wizard
+  // A draft opened from My Servers; its values replace the version defaults once.
+  const draftParam = searchParams.get('draft')
+  const draftId =
+    draftParam && UUID_PATTERN.test(draftParam) ? draftParam : undefined
+  const draftQuery = useGetApiMyServersDraftsDraftId(draftId ?? '', {
+    query: {
+      enabled: draftId !== undefined,
+      staleTime: Infinity,
+      retry: false,
+    },
+  })
+  const appliedDraft = useRef<string | null>(null)
   const validGameId = route === 'games' || UUID_PATTERN.test(gameId ?? '')
   const validDefinitionId =
     route !== 'definition' && route !== 'version'
@@ -196,6 +217,25 @@ export function CreateServerWizardPage({
             (route !== 'version' ||
               definition.versions.some((version) => version.id === versionId)),
         )))
+
+  const stateIsReady =
+    route !== 'games' &&
+    wizard.data !== null &&
+    wizard.data.game.id === gameId &&
+    (route === 'game' ||
+      wizard.data.definitions.some(
+        (definition) =>
+          definition.id === serverDefinitionId &&
+          (route !== 'version' ||
+            definition.versions.some((version) => version.id === versionId)),
+      ))
+
+  useEffect(() => {
+    const draft = draftQuery.data
+    if (!stateIsReady || !draft || appliedDraft.current === draft.id) return
+    appliedDraft.current = draft.id
+    applyDraft(draft)
+  }, [applyDraft, draftQuery.data, stateIsReady])
 
   useEffect(() => {
     setEntryStep(getRouteStep(route))
@@ -306,17 +346,9 @@ export function CreateServerWizardPage({
     )
   }
 
-  const stateIsReady =
-    wizard.data !== null &&
-    wizard.data.game.id === gameId &&
-    (route === 'game' ||
-      wizard.data.definitions.some(
-        (definition) =>
-          definition.id === serverDefinitionId &&
-          (route !== 'version' ||
-            definition.versions.some((version) => version.id === versionId)),
-      ))
-  if (!stateIsReady) return <CreateServerSkeleton />
+  if (!stateIsReady || (draftId !== undefined && draftQuery.isPending)) {
+    return <CreateServerSkeleton />
+  }
 
   const selectedGame = wizard.selectedGame
   const selectedDefinition = wizard.selectedDefinition
@@ -368,6 +400,19 @@ export function CreateServerWizardPage({
           Cancel
         </button>
       </div>
+      {draftQuery.isError && (
+        <div className="mb-5">
+          <InlineAlert tone="error" title="The saved draft could not be loaded">
+            It may have been deleted. You can continue with the default values.
+          </InlineAlert>
+        </div>
+      )}
+      {wizard.draftId && (
+        <p className="mb-3 text-xs text-muted-foreground" role="status">
+          Editing a saved draft. Saving updates it; creating the server removes
+          it.
+        </p>
+      )}
       <CreateServerProgress />
       {wizard.step === 'definition' && <DefinitionSelectionSection />}
       {wizard.step === 'version' && <VersionSelectionSection />}

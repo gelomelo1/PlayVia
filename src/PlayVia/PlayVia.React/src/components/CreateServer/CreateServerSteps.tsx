@@ -13,7 +13,15 @@ import { WizardBack } from '../Common/WizardBack'
 import {
   useCreateServerWizard,
   type CreateServerStep,
+  type HostingTarget,
 } from '../../contexts/create-server-wizard-context'
+import {
+  useCreateServerSubmission,
+  useSaveServerDraft,
+} from '../../hooks/use-create-server-submission'
+import type { ApiProblem } from '../../utils/api-problem'
+import { HOSTING_MODE_LABELS } from '../../constants/hosting-modes'
+import { InlineAlert } from '../Common/InlineAlert'
 
 const WIZARD_STEPS: { id: CreateServerStep; label: string }[] = [
   { id: 'game', label: 'Game' },
@@ -419,6 +427,7 @@ export function ConfigurationSection() {
           There are input errors. Fix them before you choose hosting.
         </div>
       )}
+      <SaveDraftBar />
       <WizardActions
         onBack={() => goToStep('version')}
         onNext={() => goToStep('hosting')}
@@ -429,28 +438,41 @@ export function ConfigurationSection() {
 }
 
 const HOSTING_OPTIONS: {
-  id: 'local' | 'byoc' | 'playvia'
+  id: HostingTarget
   name: string
   description: string
   details: string[]
+  available: boolean
 }[] = [
+  {
+    id: 'test',
+    name: 'Test',
+    description:
+      'Runs the server with Docker on the machine that runs PlayVia. Intended for development and testing.',
+    details: ['Docker on the PlayVia backend', 'Reachable from that machine'],
+    available: true,
+  },
   {
     id: 'local',
     name: 'Local',
-    description: 'Choose a local target for this server.',
+    description:
+      'Run the server on your own machine through the PlayVia agent.',
     details: ['User-controlled environment'],
+    available: false,
   },
   {
     id: 'byoc',
     name: 'BYOC',
     description: 'Use your own cloud infrastructure.',
-    details: ['Select a cloud provider'],
+    details: ['Connect a cloud provider account'],
+    available: false,
   },
   {
-    id: 'playvia',
+    id: 'playViaHosted',
     name: 'PlayVia Hosted',
-    description: 'Choose the PlayVia-hosted target.',
-    details: ['Hosting availability is not verified here'],
+    description: 'Infrastructure provided and managed by PlayVia.',
+    details: ['Managed by PlayVia'],
+    available: false,
   },
 ]
 
@@ -462,38 +484,47 @@ export function HostingSection() {
     setCloudProvider,
     setHostingTarget,
   } = useCreateServerWizard()
+  const selectedIsAvailable = HOSTING_OPTIONS.some(
+    (option) => option.id === hostingTarget && option.available,
+  )
 
   return (
     <section>
       <StepHeading
         title="Choose hosting"
-        description="Select a hosting target for this specification. This does not provision infrastructure."
+        description="Select where this server runs. Only Test hosting is available at the moment."
       />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {HOSTING_OPTIONS.map((option) => (
           <button
             key={option.id}
-            disabled={option.id === 'byoc' || option.id === 'playvia'}
+            disabled={!option.available}
             type="button"
             aria-pressed={hostingTarget === option.id}
             onClick={() => setHostingTarget(option.id)}
-            className={`rounded-lg border-2 p-4 text-left transition-all ${
+            className={`rounded-lg border-2 p-4 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
               hostingTarget === option.id
                 ? 'border-primary bg-primary/10'
-                : 'border-border bg-card hover:border-primary/40'
+                : 'border-border bg-card hover:border-primary/40 disabled:hover:border-border'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display font-bold text-foreground">
                 {option.name}
               </h3>
-              {hostingTarget === option.id && (
+              {hostingTarget === option.id ? (
                 <span
                   aria-hidden="true"
                   className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground"
                 >
                   ✓
                 </span>
+              ) : (
+                !option.available && (
+                  <span className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Not yet available
+                  </span>
+                )
               )}
             </div>
             <p className="mt-2 min-h-8 text-xs text-muted-foreground">
@@ -534,13 +565,57 @@ export function HostingSection() {
           </select>
         </div>
       )}
+      <SaveDraftBar className="mt-6" />
       <WizardActions
-        className="mt-6"
+        className="mt-4"
         onBack={() => goToStep('configure')}
         onNext={() => goToStep('review')}
         nextLabel="Review Server"
+        nextDisabled={!selectedIsAvailable}
       />
     </section>
+  )
+}
+
+function ApiProblemAlert({ problem }: { problem: ApiProblem }) {
+  const details = problem.issues.filter(
+    (issue) => issue.message !== problem.message,
+  )
+  return (
+    <InlineAlert tone="error" title={problem.message}>
+      {details.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5">
+          {details.map((issue, index) => (
+            <li key={`${issue.code}-${index}`}>{issue.message}</li>
+          ))}
+        </ul>
+      )}
+    </InlineAlert>
+  )
+}
+
+export function SaveDraftBar({ className = '' }: { className?: string }) {
+  const { save, isSaving, savedAt, problem, draftId } = useSaveServerDraft()
+  return (
+    <div className={`space-y-3 ${className}`}>
+      {problem && <ApiProblemAlert problem={problem} />}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {savedAt && !problem && (
+          <span className="text-xs text-muted-foreground" role="status">
+            Draft saved at {savedAt.toLocaleTimeString()}. It is listed under My
+            Servers → Drafts.
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={isSaving}
+          className="rounded-md border border-border bg-secondary px-4 py-2 text-sm font-medium text-secondary-foreground hover:text-foreground disabled:cursor-wait disabled:opacity-60"
+        >
+          {isSaving ? 'Saving…' : draftId ? 'Update draft' : 'Save as draft'}
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -556,18 +631,14 @@ export function ReviewSection() {
     serverName,
   } = useCreateServerWizard()
   const navigate = useNavigate()
-  const hostingLabel =
-    hostingTarget === 'local'
-      ? 'Local'
-      : hostingTarget === 'byoc'
-        ? 'BYOC'
-        : 'PlayVia Hosted'
+  const { submit, isSubmitting, accepted, problem, secondsUntilRedirect } =
+    useCreateServerSubmission()
 
   return (
     <section>
       <StepHeading
         title="Review your server"
-        description="Confirm your selections. Finishing returns to the homepage; no server is created."
+        description="Confirm your selections. Creating the server provisions and starts it on the selected hosting."
       />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <ReviewCard title="Server">
@@ -584,16 +655,21 @@ export function ReviewSection() {
           />
         </ReviewCard>
         <ReviewCard title="Hosting">
-          <ReviewRow label="Target" value={hostingLabel} />
+          <ReviewRow
+            label="Target"
+            value={HOSTING_MODE_LABELS[hostingTarget]}
+          />
           {hostingTarget === 'byoc' && (
             <ReviewRow
               label="Cloud provider"
               value={cloudProvider === 'aws' ? 'AWS' : 'Azure'}
             />
           )}
-          <p className="pt-2 text-xs text-muted-foreground">
-            No infrastructure has been provisioned.
-          </p>
+          {hostingTarget === 'test' && (
+            <p className="pt-2 text-xs text-muted-foreground">
+              The server runs in Docker on the PlayVia backend machine.
+            </p>
+          )}
         </ReviewCard>
       </div>
       <div className="mt-4 rounded-lg border border-border bg-card p-5">
@@ -621,22 +697,55 @@ export function ReviewSection() {
           </p>
         )}
       </div>
-      <div className="mt-6 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => goToStep('hosting')}
-          className={BASE_BUTTON}
-        >
-          Back
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/games')}
-          className="rounded-md bg-primary px-7 py-2.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 hover:bg-primary/90"
-        >
-          Finish
-        </button>
-      </div>
+      {accepted ? (
+        <div className="mt-6">
+          <InlineAlert
+            tone="success"
+            title="Server creation has started"
+            action={
+              <button
+                type="button"
+                onClick={() => navigate('/my-servers')}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                Go to My Servers
+              </button>
+            }
+          >
+            PlayVia is now preparing your server. This can take a few minutes;
+            you can follow each step on its card in My Servers. Opening My
+            Servers in {secondsUntilRedirect} second
+            {secondsUntilRedirect === 1 ? '' : 's'}…
+          </InlineAlert>
+        </div>
+      ) : (
+        <>
+          {problem && (
+            <div className="mt-6">
+              <ApiProblemAlert problem={problem} />
+            </div>
+          )}
+          <SaveDraftBar className="mt-6" />
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => goToStep('hosting')}
+              disabled={isSubmitting}
+              className={BASE_BUTTON}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={isSubmitting || !selectedVersion}
+              className="rounded-md bg-primary px-7 py-2.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
+            >
+              {isSubmitting ? 'Creating…' : 'Create Server'}
+            </button>
+          </div>
+        </>
+      )}
     </section>
   )
 }

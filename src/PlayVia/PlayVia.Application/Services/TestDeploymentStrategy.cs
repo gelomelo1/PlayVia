@@ -1,0 +1,445 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Exceptions;
+using PlayVia.Application.Interfaces;
+using PlayVia.Domain.Enums;
+
+namespace PlayVia.Application.Services;
+
+// Test hosting: the server runs as a container deployment on the machine that
+// runs the backend. All container work goes through IContainerRuntime, so no
+// Docker specifics appear here. The deployment is named after the instance, so
+// repeating any step reuses the same deployment instead of duplicating it.
+//
+// Package files are re-read from content-addressed storage and verified against
+// their recorded hashes before the user's configuration is rendered into a
+// durable per-instance workspace.
+public sealed class TestDeploymentStrategy(
+    IContainerRuntime runtime,
+    IServerWorkspaceStore serverWorkspaces,
+    IWorkspaceProvider workspaces,
+    IArtifactBlobStore blobStore,
+    IPlayViaTokenScanner scanner,
+    IPackageRenderer renderer,
+    ServerLifecycleOptions options,
+    TimeProvider timeProvider,
+    ILogger<TestDeploymentStrategy> logger) : IDeploymentStrategy
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public HostingMode HostingMode => HostingMode.Test;
+
+    public string? UnavailableReason => options.TestHostingEnabled
+        ? null
+        : "Test hosting is not enabled on this PlayVia installation.";
+
+    public async Task<ServerDeploymentHandle> CreateAsync(
+        ServerDeploymentContext context,
+        Func<ServerOperationStage, CancellationToken, Task> onStage,
+        CancellationToken cancellationToken)
+    {
+        await onStage(ServerOperationStage.PreparingArtifacts, cancellationToken);
+        if (context.Files.Count == 0)
+        {
+            throw new DeploymentException(
+                DeploymentFailureKind.MissingArtifacts,
+                "This server definition version has no package files. Choose another version.");
+        }
+
+        await using var source = await workspaces.CreateAsync(
+            context.OperationId, PackageConventions.SourcePurpose, cancellationToken);
+        var files = new List<PackageFile>(context.Files.Count);
+        var scans = new List<PackageFileScan>(context.Files.Count);
+        foreach (var file in context.Files)
+        {
+            var content = await ReadVerifiedAsync(context, file, cancellationToken);
+            await using (var output = await source.CreateAsync(file.Path, cancellationToken))
+            {
+                await output.WriteAsync(content, cancellationToken);
+            }
+
+            files.Add(new PackageFile(file.Path, file.SizeBytes));
+            scans.Add(new PackageFileScan(file.Path, scanner.Scan(content)));
+        }
+
+        await onStage(ServerOperationStage.ApplyingConfiguration, cancellationToken);
+        var target = await serverWorkspaces.CreateAsync(context.ServerInstanceId, cancellationToken);
+        await using (target)
+        {
+            var rendering = await renderer.RenderAsync(
+                source,
+                target,
+                files,
+                scans,
+                context.ResolvedManifest,
+                context.TokenValues,
+                cancellationToken);
+            if (!rendering.IsValid)
+            {
+                logger.LogWarning(
+                    "Rendering server {ServerId} for operation {OperationId} produced {Count} issues.",
+                    context.ServerInstanceId,
+                    context.OperationId,
+                    rendering.Issues.Count);
+                throw new DeploymentException(
+                    DeploymentFailureKind.InvalidConfiguration,
+                    "The configuration could not be applied to the server files. Contact the server definition's publisher.");
+            }
+
+            await onStage(ServerOperationStage.CreatingContainer, cancellationToken);
+            var deployment = await RunAsync(
+                context.ServerInstanceId,
+                DeploymentFailureKind.CreateFailed,
+                () => runtime.CreateAsync(Request(context.ServerInstanceId, target, context.Readiness), cancellationToken));
+
+            return new ServerDeploymentHandle(
+                deployment.ProjectName,
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        runtime = "container",
+                        deployment = deployment.ProjectName,
+                        createdAt = timeProvider.GetUtcNow()
+                    },
+                    JsonOptions));
+        }
+    }
+
+    public async Task StartAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.StartFailed,
+            async () =>
+            {
+                await runtime.StartExistingAsync(deployment, cancellationToken);
+                return true;
+            });
+    }
+
+    public async Task WaitUntilReadyAsync(
+        ServerRuntimeReference server,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        if (server.Readiness.Service is { } service)
+        {
+            // The service's own health check is preferred: it needs no network
+            // path from PlayVia to the container. Otherwise the game port must
+            // accept TCP connections.
+            var initial = await RunAsync(
+                server.ServerInstanceId,
+                DeploymentFailureKind.NotReady,
+                () => runtime.InspectAsync(deployment, cancellationToken));
+            var declaresHealthCheck = initial.Services.Any(item =>
+                item.Service == service && item.Health != ContainerHealth.None);
+            ReadinessProbe? probe = declaresHealthCheck
+                ? new ReadinessProbe(ReadinessProbeKind.ComposeHealthCheck, service)
+                : server.Readiness.Port is { } port
+                    ? new ReadinessProbe(ReadinessProbeKind.Tcp, service, port)
+                    : null;
+            if (probe is not null)
+            {
+                await RunAsync(
+                    server.ServerInstanceId,
+                    DeploymentFailureKind.NotReady,
+                    async () =>
+                    {
+                        await runtime.WaitUntilReadyAsync(deployment, probe, timeout, cancellationToken);
+                        return true;
+                    },
+                    notReadyMessage: ReadinessMessage(timeout));
+                return;
+            }
+        }
+
+        // Without a declared service the limited criterion is used: every
+        // service is running and none reports an unhealthy or pending health check.
+        using var deadline = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            while (true)
+            {
+                var status = await RunAsync(
+                    server.ServerInstanceId,
+                    DeploymentFailureKind.NotReady,
+                    () => runtime.InspectAsync(deployment, linked.Token));
+                if (status.Services.Any(item => item.State is "exited" or "dead"))
+                {
+                    throw new DeploymentException(
+                        DeploymentFailureKind.NotReady,
+                        "The server stopped unexpectedly while starting. Check its configuration and try again.");
+                }
+
+                if (status.Services.Count > 0 && status.Services.All(item =>
+                        item.State == "running" && item.Health is ContainerHealth.None or ContainerHealth.Healthy))
+                {
+                    return;
+                }
+
+                if (status.Services.Any(item => item.Health == ContainerHealth.Unhealthy))
+                {
+                    throw new DeploymentException(
+                        DeploymentFailureKind.NotReady,
+                        "The server reported itself unhealthy while starting.");
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(2), timeProvider, linked.Token);
+            }
+        }
+        catch (OperationCanceledException) when (
+            deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new DeploymentException(DeploymentFailureKind.NotReady, ReadinessMessage(timeout));
+        }
+    }
+
+    public async Task StopAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.StopFailed,
+            async () =>
+            {
+                await runtime.StopAsync(deployment, cancellationToken);
+                return true;
+            });
+    }
+
+    public async Task<ServerRuntimeObservation> InspectAsync(
+        ServerRuntimeReference server,
+        bool includeResourceUsage,
+        CancellationToken cancellationToken)
+    {
+        var observedAt = timeProvider.GetUtcNow();
+        var workspace = await serverWorkspaces.OpenAsync(server.ServerInstanceId, cancellationToken);
+        if (workspace is null)
+        {
+            return new ServerRuntimeObservation(false, [], null, observedAt);
+        }
+
+        ContainerDeploymentStatus status;
+        ContainerDeployment deployment;
+        await using (workspace)
+        {
+            deployment = await RunAsync(
+                server.ServerInstanceId,
+                DeploymentFailureKind.RuntimeUnavailable,
+                () => runtime.AttachAsync(Request(server.ServerInstanceId, workspace, server.Readiness), cancellationToken));
+            status = await RunAsync(
+                server.ServerInstanceId,
+                DeploymentFailureKind.RuntimeUnavailable,
+                () => runtime.InspectAsync(deployment, cancellationToken));
+        }
+
+        var services = status.Services
+            .Select(item => new ServerServiceObservation(
+                item.Service,
+                item.State,
+                item.Health,
+                item.PublishedLoopbackPorts
+                    .Select(port => new ServerEndpoint(port.Key, status.EndpointHost, port.Value))
+                    .ToArray()))
+            .ToArray();
+
+        ContainerResourceUsage? usage = null;
+        if (includeResourceUsage && services.Any(item => item.IsRunning))
+        {
+            try
+            {
+                usage = await runtime.GetResourceUsageAsync(deployment, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // Resource usage is optional monitoring data; its absence is reported as null.
+                logger.LogDebug(exception, "Resource usage of server {ServerId} is unavailable.", server.ServerInstanceId);
+            }
+        }
+
+        return new ServerRuntimeObservation(services.Length > 0, services, usage, observedAt);
+    }
+
+    public async Task DeleteAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
+    {
+        // Removal works by deployment name, so it also succeeds for a partial
+        // deployment whose workspace content is gone.
+        var deployment = await AttachAsync(server, createIfMissing: true, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.RemoveFailed,
+            async () =>
+            {
+                await runtime.RemoveAsync(deployment, cancellationToken);
+                return true;
+            });
+
+        try
+        {
+            await serverWorkspaces.DeleteAsync(server.ServerInstanceId, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(exception, "The files of server {ServerId} could not be removed.", server.ServerInstanceId);
+            throw new DeploymentException(
+                DeploymentFailureKind.RemoveFailed,
+                "The server's files could not be removed. Try deleting the server again.",
+                innerException: exception);
+        }
+    }
+
+    public Task SendCommandAsync(
+        ServerRuntimeReference server,
+        string command,
+        CancellationToken cancellationToken) =>
+        throw new DeploymentException(
+            DeploymentFailureKind.Unsupported,
+            "Sending console commands is not supported yet.");
+
+    private async Task<byte[]> ReadVerifiedAsync(
+        ServerDeploymentContext context,
+        ServerPackageFile file,
+        CancellationToken cancellationToken)
+    {
+        byte[] content;
+        try
+        {
+            await using var stream = await blobStore.OpenReadAsync(file.StorageKey, cancellationToken);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer, cancellationToken);
+            content = buffer.ToArray();
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            logger.LogError(
+                exception,
+                "Package file {Path} of server {ServerId} could not be read for operation {OperationId}.",
+                file.Path,
+                context.ServerInstanceId,
+                context.OperationId);
+            throw new DeploymentException(
+                DeploymentFailureKind.MissingArtifacts,
+                "The server files are unavailable in PlayVia storage. Try again later or contact support.",
+                innerException: exception);
+        }
+
+        if (content.LongLength != file.SizeBytes ||
+            !Convert.ToHexStringLower(SHA256.HashData(content)).Equals(file.Sha256, StringComparison.Ordinal))
+        {
+            logger.LogError(
+                "Package file {Path} of server {ServerId} failed its integrity check.",
+                file.Path,
+                context.ServerInstanceId);
+            throw new DeploymentException(
+                DeploymentFailureKind.MissingArtifacts,
+                "The stored server files failed their integrity check. Contact support.");
+        }
+
+        return content;
+    }
+
+    private async Task<ContainerDeployment> AttachAsync(
+        ServerRuntimeReference server,
+        bool createIfMissing,
+        CancellationToken cancellationToken)
+    {
+        var workspace = await serverWorkspaces.OpenAsync(server.ServerInstanceId, cancellationToken);
+        if (workspace is null)
+        {
+            if (!createIfMissing)
+            {
+                throw new DeploymentException(
+                    DeploymentFailureKind.MissingArtifacts,
+                    "The server's files no longer exist. Delete the server and create it again.");
+            }
+
+            workspace = await serverWorkspaces.CreateAsync(server.ServerInstanceId, cancellationToken);
+        }
+
+        await using (workspace)
+        {
+            return await RunAsync(
+                server.ServerInstanceId,
+                DeploymentFailureKind.RuntimeUnavailable,
+                () => runtime.AttachAsync(Request(server.ServerInstanceId, workspace, server.Readiness), cancellationToken));
+        }
+    }
+
+    private static ContainerDeploymentRequest Request(
+        Guid serverInstanceId,
+        IWorkspaceDirectory workspace,
+        ServerReadiness readiness) =>
+        new(
+            serverInstanceId,
+            PackageConventions.ServerPurpose,
+            workspace,
+            readiness.Service,
+            readiness.Port is { } port ? [port] : []);
+
+    // Translates runtime failures into safe, classified deployment failures.
+    // The original exception, which may contain runtime output, is only logged.
+    private async Task<T> RunAsync<T>(
+        Guid serverInstanceId,
+        DeploymentFailureKind failureKind,
+        Func<Task<T>> action,
+        string? notReadyMessage = null)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (ContainerRuntimeException exception)
+        {
+            logger.LogWarning(
+                exception,
+                "Container runtime failure ({RuntimeKind}) for server {ServerId}.",
+                exception.Kind,
+                serverInstanceId);
+
+            throw exception.Kind switch
+            {
+                ContainerFailureKind.RuntimeUnavailable => new DeploymentException(
+                    DeploymentFailureKind.RuntimeUnavailable,
+                    "The container runtime is currently unavailable. Try again in a few minutes.",
+                    innerException: exception),
+                ContainerFailureKind.PolicyViolation => new DeploymentException(
+                    DeploymentFailureKind.PolicyViolation,
+                    "The server package was rejected by the PlayVia container security policy. Contact the server definition's publisher.",
+                    exception.Issues.Select(issue => new ServerIssue(issue.Code, issue.Message)).Take(20).ToArray(),
+                    exception),
+                ContainerFailureKind.NotReady => new DeploymentException(
+                    DeploymentFailureKind.NotReady,
+                    notReadyMessage ?? "The server did not become ready.",
+                    innerException: exception),
+                ContainerFailureKind.CleanupFailed => new DeploymentException(
+                    DeploymentFailureKind.RemoveFailed,
+                    "Some server resources could not be removed. Try deleting the server again.",
+                    innerException: exception),
+                _ => new DeploymentException(failureKind, DefaultMessage(failureKind), innerException: exception)
+            };
+        }
+    }
+
+    private static string DefaultMessage(DeploymentFailureKind kind) => kind switch
+    {
+        DeploymentFailureKind.CreateFailed =>
+            "The server container could not be created. Check that the game image is available and try again.",
+        DeploymentFailureKind.StartFailed => "The server could not be started. Try again in a few minutes.",
+        DeploymentFailureKind.StopFailed => "The server could not be stopped. Try again.",
+        DeploymentFailureKind.RemoveFailed =>
+            "Some server resources could not be removed. Try deleting the server again.",
+        DeploymentFailureKind.NotReady => "The server did not become ready.",
+        _ => "The container runtime is currently unavailable. Try again in a few minutes."
+    };
+
+    private static string ReadinessMessage(TimeSpan timeout) =>
+        $"The server did not start accepting connections within {Math.Max(1, (int)timeout.TotalMinutes)} minutes. " +
+        "Check its configuration and try again.";
+}

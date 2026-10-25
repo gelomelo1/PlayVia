@@ -17,5 +17,12 @@ public static class HangfireRecurringJobs
             job => job.ExecuteAsync(CancellationToken.None),
             cron,
             new RecurringJobOptions { TimeZone = timeZone });
+
+        recurringJobManager.AddOrUpdate<IServerOperationRecoveryJob>(
+            "playvia:server-operation-recovery",
+            "servers",
+            job => job.ExecuteAsync(CancellationToken.None),
+            Cron.Minutely(),
+            new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
     }
 }

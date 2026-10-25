@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Hangfire;
 using Hangfire.PostgreSql;
+using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Extensions;
 using PlayVia.Application.Interfaces;
@@ -11,6 +13,8 @@ using PlayVia.Infrastructure.Archives;
 using PlayVia.Infrastructure.Authentication;
 using PlayVia.Infrastructure.Containers;
 using PlayVia.Infrastructure.Games;
+using PlayVia.Infrastructure.Monitoring;
+using PlayVia.Infrastructure.Servers;
 using PlayVia.Infrastructure.Persistence;
 using PlayVia.Infrastructure.Services;
 using PlayVia.Infrastructure.Storage;
@@ -30,7 +34,7 @@ public static class DependencyInjection
 
         services.AddHangfire(hangfire => hangfire.UsePostgreSqlStorage(
             options => options.UseNpgsqlConnection(connectionString)));
-        services.AddHangfireServer(options => options.Queues = ["emails", "default"]);
+        services.AddHangfireServer(options => options.Queues = ["emails", "servers", "default"]);
 
         services.Configure<SmtpEmailOptions>(
             configuration.GetSection(SmtpEmailOptions.SectionName));
@@ -58,6 +62,8 @@ public static class DependencyInjection
         services.AddTransient<IPasswordResetEmailJob, PasswordResetEmailJob>();
         services.AddTransient<IPasswordChangedEmailJob, PasswordChangedEmailJob>();
         services.AddVersionUploadInfrastructure(configuration);
+        services.AddServerLifecycleInfrastructure(configuration);
+        services.AddScoped<IServerOperationDispatcher, HangfireServerOperationDispatcher>();
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {
@@ -99,12 +105,34 @@ public static class DependencyInjection
         services.AddSingleton<IPackageArchiveReader, ZipPackageArchiveReader>();
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton<IContainerRuntime, DockerComposeRuntime>();
+        // Game monitor adapters: monitoring configuration is validated at upload.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameMonitor, MinecraftServerListPingMonitor>());
         services.AddScoped<IVersionUploadRepository, VersionUploadRepository>();
         services.AddScoped<DatabaseUploadProgressReporter>();
         services.AddScoped<IUploadProgressReporter>(provider =>
             provider.GetRequiredService<DatabaseUploadProgressReporter>());
         services.AddScoped<IVersionUploadStatusReader>(provider =>
             provider.GetRequiredService<DatabaseUploadProgressReporter>());
+        return services;
+    }
+
+    // Server lifecycle, drafts, My Servers and monitoring. Requires
+    // AddVersionUploadInfrastructure (storage, workspaces, container runtime).
+    // The operation dispatcher is registered separately because it needs Hangfire.
+    public static IServiceCollection AddServerLifecycleInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddServerLifecycle(
+            configuration.GetSection(ServerLifecycleOptions.SectionName).Get<ServerLifecycleOptions>()
+            ?? new ServerLifecycleOptions());
+
+        services.AddSingleton<IServerWorkspaceStore, LocalServerWorkspaceStore>();
+        services.AddScoped<IServerLifecycleRepository, ServerLifecycleRepository>();
+        services.AddScoped<IMyServersRepository, MyServersRepository>();
+        services.AddScoped<IServerDraftRepository, ServerDraftRepository>();
+        services.AddScoped<IServerOperationProgressReporter, DatabaseServerOperationProgressReporter>();
+        services.AddScoped<ServerOperationJob>();
         return services;
     }
 }

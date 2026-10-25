@@ -43,3 +43,9 @@ The shared Axios client sends cookies with `withCredentials`; authentication
 state is initialized from `/api/auth/me` and managed in the Zustand auth store.
 Do not store the session cookie in JavaScript or add it as an Authorization
 header.
+
+`useGetApiMyServers` powers My Servers (cards, operation progress, monitoring,
+uptime and aggregates) and is refreshed by `usePollingRefresh`; the start, stop
+and delete mutations return an accepted operation, not a finished one.
+`usePostApiMyServers` starts server creation. The `server-drafts` hooks save,
+list, update, delete and launch wizard drafts.

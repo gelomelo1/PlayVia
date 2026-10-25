@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Interfaces;
 using PlayVia.Application.Services;
@@ -27,7 +29,38 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IManifestValueResolver, ManifestValueResolver>();
         services.AddSingleton<IPackageRenderer, PackageRenderer>();
         services.AddScoped<ISmokeTestRunner, SmokeTestRunner>();
+        services.TryAddSingleton<IGameMonitorRegistry, GameMonitorRegistry>();
         services.AddScoped<IVersionUploadPipeline, VersionUploadPipeline>();
+        return services;
+    }
+
+    // Registers the server lifecycle (acceptance, pipeline, recovery), drafts,
+    // the My Servers read side, deployment strategies and monitoring. The
+    // runtime, workspace, persistence, dispatch and game-monitor adapters are
+    // registered by Infrastructure. Requires AddVersionUploadPipeline for the
+    // shared manifest and rendering stages.
+    public static IServiceCollection AddServerLifecycle(
+        this IServiceCollection services,
+        ServerLifecycleOptions options)
+    {
+        options.Validate();
+
+        services.AddSingleton(options);
+        services.TryAddSingleton<IGameMonitorRegistry, GameMonitorRegistry>();
+        services.AddSingleton<ServerConfigurationResolver>();
+        services.AddSingleton<IDeploymentStrategy, TestDeploymentStrategy>();
+        services.AddSingleton<IDeploymentStrategy, LocalDeploymentStrategy>();
+        services.AddSingleton<IDeploymentStrategy, ByocDeploymentStrategy>();
+        services.AddSingleton<IDeploymentStrategy, PlayViaHostedDeploymentStrategy>();
+        services.AddSingleton<IDeploymentStrategyResolver, DeploymentStrategyResolver>();
+        services.AddSingleton<IContainerMonitor, RuntimeContainerMonitor>();
+        services.AddSingleton<IServerMonitoringService, ServerMonitoringService>();
+        services.AddScoped<GameMetadataLookup>();
+        services.AddScoped<IServerLifecycleService, ServerLifecycleService>();
+        services.AddScoped<IServerLifecyclePipeline, ServerLifecyclePipeline>();
+        services.AddScoped<IServerOperationRecoveryJob, ServerOperationRecoveryJob>();
+        services.AddScoped<IMyServersService, MyServersService>();
+        services.AddScoped<IServerDraftService, ServerDraftService>();
         return services;
     }
 }

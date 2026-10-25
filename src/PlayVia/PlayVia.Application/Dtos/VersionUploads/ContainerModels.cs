@@ -4,7 +4,8 @@ namespace PlayVia.Application.Dtos.VersionUploads;
 
 public sealed record ContainerDeploymentRequest(
     Guid OperationId,
-    // "validation" for smoke tests; future instance operations use their own value.
+    // "validation" for smoke tests and "server" for server instances, whose
+    // OperationId is the stable instance ID so the deployment name never changes.
     string Purpose,
     IWorkspaceDirectory Workspace,
     // The probed service and the container ports that must be reachable from
@@ -30,7 +31,15 @@ public sealed record ContainerServiceStatus(
     IReadOnlyDictionary<int, int> PublishedLoopbackPorts);
 
 public sealed record ContainerDeploymentStatus(
-    IReadOnlyList<ContainerServiceStatus> Services);
+    IReadOnlyList<ContainerServiceStatus> Services,
+    // Host at which PublishedLoopbackPorts are reachable from the PlayVia process.
+    string EndpointHost = "127.0.0.1");
+
+// Runtime-reported resource usage; values the runtime cannot provide are null.
+public sealed record ContainerResourceUsage(
+    double? CpuPercent,
+    long? MemoryUsageBytes,
+    long? MemoryLimitBytes);
 
 public enum ContainerFailureKind
 {

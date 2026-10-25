@@ -15,6 +15,13 @@ public sealed class ServerOperation : Entity
     public ServerOperationStatus Status { get; set; }
         = ServerOperationStatus.Pending;
 
+    // User-facing pipeline progress. On failure Stage keeps the stage that failed.
+    public ServerOperationStage Stage { get; set; }
+        = ServerOperationStage.Queued;
+
+    public string StageCode { get; set; } = string.Empty;
+    public string StatusMessage { get; set; } = string.Empty;
+
     public Guid CorrelationId { get; set; } = Guid.CreateVersion7();
     public string? IdempotencyKey { get; set; }
 
@@ -24,9 +31,15 @@ public sealed class ServerOperation : Entity
     public string? ErrorCode { get; set; }
     public string? ErrorMessage { get; set; }
 
+    // Safe, user-facing findings such as a cleanup failure after the primary error.
+    public string IssuesJson { get; set; } = "[]";
+
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
 
     public ServerInstance ServerInstance { get; set; } = null!;
     public ApplicationUser? RequestedByUser { get; set; }
+
+    public bool IsActive =>
+        Status is ServerOperationStatus.Pending or ServerOperationStatus.Running;
 }

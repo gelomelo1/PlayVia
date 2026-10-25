@@ -24,6 +24,11 @@ public sealed record VersionUploadRequest
     public bool PublishOnSuccess { get; init; }
 
     public required string UserManifestJson { get; init; }
+
+    // Optional monitoring adapter selection (see IGameMonitorRegistry). It is
+    // validated with the request and frozen with the version.
+    public string? MonitoringConfigurationJson { get; init; }
+
     public required Stream Archive { get; init; }
     public required SmokeTestConfiguration SmokeTest { get; init; }
 }

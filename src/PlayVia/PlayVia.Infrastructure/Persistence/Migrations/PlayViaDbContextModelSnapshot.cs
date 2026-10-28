@@ -154,6 +154,254 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.AdapterFeature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("GameAdapterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Requirements")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("GameAdapterId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("AdapterFeatures", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000101"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Online and maximum players reported by the Server List Ping protocol.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "player-count",
+                            Name = "Current player count",
+                            Requirements = "A minecraft-slp game monitor in the version's monitoring configuration.",
+                            Status = "Available",
+                            Unit = "players"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000102"),
+                            Category = "Players",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Names of the players currently online, from the server's list command.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "player-list",
+                            Name = "Player list",
+                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000103"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Ticks per second, derived from the /tick query target rate and average tick time.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "tps",
+                            Name = "Server TPS",
+                            Requirements = "Minecraft 1.20.3 or newer (the /tick command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = "ticks/s"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000104"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Average milliseconds per tick reported by /tick query.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "mspt",
+                            Name = "Server MSPT",
+                            Requirements = "Minecraft 1.20.3 or newer (the /tick command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = "ms"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000105"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Number of chunks currently loaded.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "loaded-chunks",
+                            Name = "Loaded chunks",
+                            Requirements = "Minecraft commands do not report loaded chunks. A server-side metrics integration is required and PlayVia does not provide one yet.",
+                            Status = "ComingSoon",
+                            Unit = "chunks"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000106"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Number of entities in loaded chunks, counted with /execute if entity @e.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "loaded-entities",
+                            Name = "Loaded entities",
+                            Requirements = "Minecraft 1.13 or newer (the /execute command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = "entities"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000107"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Player counts recorded periodically by PlayVia while the server runs.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "player-history",
+                            Name = "Player count history",
+                            Requirements = "The player-count feature.",
+                            Status = "Available",
+                            Unit = "players"
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000108"),
+                            Category = "Lifecycle",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Stops the server with a save-friendly signal, optionally after an in-game five-minute countdown.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "graceful-shutdown",
+                            Name = "Graceful shutdown",
+                            Requirements = "The itzg/minecraft-server image, which saves the world when it receives a stop signal. Countdown warnings also need the game-commands feature.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000109"),
+                            Category = "Administration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Runs server console commands through the adapter (not a host or container shell).",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "game-commands",
+                            Name = "Game server commands",
+                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000110"),
+                            Category = "Administration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Direct command access to the server container.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "container-cli",
+                            Name = "Container command line",
+                            Requirements = "Not offered: PlayVia exposes no container or host shell. Use game server commands instead.",
+                            Status = "ComingSoon",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000111"),
+                            Category = "Configuration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Changes the version's configuration fields and recreates the container with the same storage.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "managed-configuration",
+                            Name = "Managed configuration",
+                            Requirements = "The itzg/minecraft-server image, which rewrites server.properties from its environment on every start.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000112"),
+                            Category = "Content",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Uploads mods into a staging folder and activates or deactivates them.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "mod-management",
+                            Name = "Mod management",
+                            Requirements = "A Fabric, Quilt, Forge or NeoForge distribution on the itzg/minecraft-server image.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000113"),
+                            Category = "Content",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Uploads worlds into a staging folder and switches the active world, keeping the previous one.",
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "world-management",
+                            Name = "World management",
+                            Requirements = "A single-folder world layout (Vanilla, Fabric, Quilt, Forge or NeoForge) on the itzg/minecraft-server image.",
+                            Status = "Available",
+                            Unit = ""
+                        });
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.Agent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -218,7 +466,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("Agents");
+                    b.ToTable("Agents", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ApplicationUser", b =>
@@ -365,7 +613,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("Artifacts");
+                    b.ToTable("Artifacts", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.DeploymentTarget", b =>
@@ -437,7 +685,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "Status");
 
-                    b.ToTable("DeploymentTargets");
+                    b.ToTable("DeploymentTargets", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Game", b =>
@@ -489,7 +737,90 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExternalProvider", "ExternalGameId")
                         .IsUnique();
 
-                    b.ToTable("Games");
+                    b.ToTable("Games", (string)null);
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.GameAdapter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Applicability")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.PrimitiveCollection<List<string>>("SupportedGames")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasDefaultValueSql("ARRAY[]::text[]");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.ToTable("GameAdapters", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Applicability = "Minecraft: Java Edition dedicated servers. Runtime features are verified for the itzg/minecraft-server image.",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Integrates Minecraft: Java Edition servers. Each capability is a separate feature that a server definition version must declare and pass verification for.",
+                            Key = "minecraft",
+                            Name = "Minecraft: Java Edition",
+                            Status = "Available",
+                            SupportedGames = new List<string> { "igdb:121" }
+                        });
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.HostingProvider", b =>
@@ -541,7 +872,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("HostingProviders");
+                    b.ToTable("HostingProviders", (string)null);
 
                     b.HasData(
                         new
@@ -620,7 +951,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
 
-                    b.ToTable("PendingRegistrations");
+                    b.ToTable("PendingRegistrations", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Secret", b =>
@@ -676,7 +1007,64 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("OwnerUserId", "Name")
                         .IsUnique();
 
-                    b.ToTable("Secrets");
+                    b.ToTable("Secrets", (string)null);
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerBackup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsMock")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("ServerInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ServerOperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("ServerInstanceId", "CreatedAt");
+
+                    b.ToTable("ServerBackups", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
@@ -753,7 +1141,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("GameId", "Status", "Visibility");
 
-                    b.ToTable("ServerDefinitions");
+                    b.ToTable("ServerDefinitions", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
@@ -762,6 +1150,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("AdapterConfigurationJson")
+                        .HasColumnType("jsonb");
 
                     b.Property<string>("ChangeNotes")
                         .IsRequired()
@@ -773,6 +1164,12 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasDefaultValueSql("now()");
 
                     b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("FeaturesVerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GameAdapterId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("ManifestSchemaVersion")
@@ -826,12 +1223,71 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedByUserId");
 
+                    b.HasIndex("GameAdapterId");
+
                     b.HasIndex("UpdatedByUserId");
 
                     b.HasIndex("ServerDefinitionId", "Version")
                         .IsUnique();
 
-                    b.ToTable("ServerDefinitionVersions");
+                    b.ToTable("ServerDefinitionVersions", (string)null);
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersionFeature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<Guid>("AdapterFeatureId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("ServerDefinitionVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Verification")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdapterFeatureId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("ServerDefinitionVersionId", "AdapterFeatureId")
+                        .IsUnique();
+
+                    b.ToTable("ServerDefinitionVersionFeatures", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersionFile", b =>
@@ -883,7 +1339,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServerDefinitionVersionId", "Path")
                         .IsUnique();
 
-                    b.ToTable("ServerDefinitionVersionFiles");
+                    b.ToTable("ServerDefinitionVersionFiles", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDraft", b =>
@@ -953,7 +1409,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "CreatedAt");
 
-                    b.ToTable("ServerDrafts");
+                    b.ToTable("ServerDrafts", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
@@ -1042,7 +1498,38 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "DeletedAt");
 
-                    b.ToTable("ServerInstances");
+                    b.ToTable("ServerInstances", (string)null);
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerMetricSample", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ObservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ServerInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Value")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObservedAt");
+
+                    b.HasIndex("ServerInstanceId", "Metric", "ObservedAt");
+
+                    b.ToTable("ServerMetricSamples", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerOperation", b =>
@@ -1051,6 +1538,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset?>("CancellationRequestedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1161,7 +1651,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "CreatedAt");
 
-                    b.ToTable("ServerOperations");
+                    b.ToTable("ServerOperations", (string)null);
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.VersionUploadOperation", b =>
@@ -1257,7 +1747,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "CreatedAt");
 
-                    b.ToTable("VersionUploadOperations");
+                    b.ToTable("VersionUploadOperations", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -1309,6 +1799,31 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.AdapterFeature", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedAdapterFeatures")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.GameAdapter", "GameAdapter")
+                        .WithMany("Features")
+                        .HasForeignKey("GameAdapterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedAdapterFeatures")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("GameAdapter");
+
+                    b.Navigation("ModifiedByUser");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Agent", b =>
@@ -1402,6 +1917,23 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("ModifiedByUser");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.GameAdapter", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedGameAdapters")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedGameAdapters")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.HostingProvider", b =>
                 {
                     b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
@@ -1444,6 +1976,31 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("OwnerUser");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerBackup", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerBackups")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ServerInstance", "ServerInstance")
+                        .WithMany("Backups")
+                        .HasForeignKey("ServerInstanceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerBackups")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("ServerInstance");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
                 {
                     b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
@@ -1484,6 +2041,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CreatedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("PlayVia.Domain.Entities.GameAdapter", "GameAdapter")
+                        .WithMany("ServerDefinitionVersions")
+                        .HasForeignKey("GameAdapterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PlayVia.Domain.Entities.ServerDefinition", "ServerDefinition")
                         .WithMany("Versions")
                         .HasForeignKey("ServerDefinitionId")
@@ -1497,9 +2059,44 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.Navigation("CreatedByUser");
 
+                    b.Navigation("GameAdapter");
+
                     b.Navigation("ModifiedByUser");
 
                     b.Navigation("ServerDefinition");
+                });
+
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersionFeature", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.AdapterFeature", "AdapterFeature")
+                        .WithMany("VersionFeatures")
+                        .HasForeignKey("AdapterFeatureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany("CreatedServerDefinitionVersionFeatures")
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PlayVia.Domain.Entities.ServerDefinitionVersion", "ServerDefinitionVersion")
+                        .WithMany("Features")
+                        .HasForeignKey("ServerDefinitionVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "ModifiedByUser")
+                        .WithMany("ModifiedServerDefinitionVersionFeatures")
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AdapterFeature");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("ModifiedByUser");
+
+                    b.Navigation("ServerDefinitionVersion");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersionFile", b =>
@@ -1623,6 +2220,17 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("ServerDefinitionVersion");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.ServerMetricSample", b =>
+                {
+                    b.HasOne("PlayVia.Domain.Entities.ServerInstance", "ServerInstance")
+                        .WithMany("MetricSamples")
+                        .HasForeignKey("ServerInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ServerInstance");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerOperation", b =>
                 {
                     b.HasOne("PlayVia.Domain.Entities.ApplicationUser", "CreatedByUser")
@@ -1694,19 +2302,32 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("ServerDefinitionVersion");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.AdapterFeature", b =>
+                {
+                    b.Navigation("VersionFeatures");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.ApplicationUser", b =>
                 {
+                    b.Navigation("CreatedAdapterFeatures");
+
                     b.Navigation("CreatedAgents");
 
                     b.Navigation("CreatedArtifacts");
 
                     b.Navigation("CreatedDeploymentTargets");
 
+                    b.Navigation("CreatedGameAdapters");
+
                     b.Navigation("CreatedGames");
 
                     b.Navigation("CreatedHostingProviders");
 
                     b.Navigation("CreatedSecrets");
+
+                    b.Navigation("CreatedServerBackups");
+
+                    b.Navigation("CreatedServerDefinitionVersionFeatures");
 
                     b.Navigation("CreatedServerDefinitionVersionFiles");
 
@@ -1722,17 +2343,25 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.Navigation("CreatedVersionUploadOperations");
 
+                    b.Navigation("ModifiedAdapterFeatures");
+
                     b.Navigation("ModifiedAgents");
 
                     b.Navigation("ModifiedArtifacts");
 
                     b.Navigation("ModifiedDeploymentTargets");
 
+                    b.Navigation("ModifiedGameAdapters");
+
                     b.Navigation("ModifiedGames");
 
                     b.Navigation("ModifiedHostingProviders");
 
                     b.Navigation("ModifiedSecrets");
+
+                    b.Navigation("ModifiedServerBackups");
+
+                    b.Navigation("ModifiedServerDefinitionVersionFeatures");
 
                     b.Navigation("ModifiedServerDefinitionVersionFiles");
 
@@ -1780,6 +2409,13 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.Navigation("ServerDefinitions");
                 });
 
+            modelBuilder.Entity("PlayVia.Domain.Entities.GameAdapter", b =>
+                {
+                    b.Navigation("Features");
+
+                    b.Navigation("ServerDefinitionVersions");
+                });
+
             modelBuilder.Entity("PlayVia.Domain.Entities.HostingProvider", b =>
                 {
                     b.Navigation("DeploymentTargets");
@@ -1792,6 +2428,8 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
                 {
+                    b.Navigation("Features");
+
                     b.Navigation("Files");
 
                     b.Navigation("ServerDrafts");
@@ -1801,6 +2439,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
                 {
+                    b.Navigation("Backups");
+
+                    b.Navigation("MetricSamples");
+
                     b.Navigation("Operations");
                 });
 #pragma warning restore 612, 618

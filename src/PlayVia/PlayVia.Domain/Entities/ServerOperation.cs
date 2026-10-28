@@ -34,6 +34,10 @@ public sealed class ServerOperation : Entity
     // Safe, user-facing findings such as a cleanup failure after the primary error.
     public string IssuesJson { get; set; } = "[]";
 
+    // Set by the owner to cancel a pending operation or a running shutdown
+    // countdown; the executor acknowledges it before anything irreversible.
+    public DateTimeOffset? CancellationRequestedAt { get; set; }
+
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
 

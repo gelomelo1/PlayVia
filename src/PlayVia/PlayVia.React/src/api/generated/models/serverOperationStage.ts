@@ -21,4 +21,7 @@ export const ServerOperationStage = {
   verifyingRuntime: 'verifyingRuntime',
   completed: 'completed',
   failed: 'failed',
+  creatingBackup: 'creatingBackup',
+  warningPlayers: 'warningPlayers',
+  applyingFileChanges: 'applyingFileChanges',
 } as const

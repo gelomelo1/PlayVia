@@ -70,7 +70,8 @@ public static class CreateServerWizardMappings
             warning);
     }
 
-    private static (IReadOnlyList<CreateServerConfigFieldDto> Fields, string? Warning)
+    // Configuration fields of a manifest, or a warning when none can be offered.
+    public static (IReadOnlyList<CreateServerConfigFieldDto> Fields, string? Warning)
         ParseManifest(string? manifest)
     {
         if (string.IsNullOrWhiteSpace(manifest))

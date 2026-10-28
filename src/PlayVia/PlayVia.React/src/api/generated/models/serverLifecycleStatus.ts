@@ -17,4 +17,6 @@ export const ServerLifecycleStatus = {
   deleting: 'deleting',
   failed: 'failed',
   unknown: 'unknown',
+  restarting: 'restarting',
+  updating: 'updating',
 } as const

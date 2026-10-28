@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import type {
+  CreateServerConfigFieldDto,
   CreateServerGameDto,
   CreateServerDefinitionDto,
   GameSummaryDto,
@@ -148,8 +149,15 @@ function asOptionalNumber(value: number | string | null): number | undefined {
 }
 
 function mapVersionFields(version: CreateServerVersionDto): ConfigField[] {
+  return mapConfigurationFields(version.configurationFields)
+}
+
+/** Converts manifest field DTOs to UI fields; an unusable field yields no fields. */
+export function mapConfigurationFields(
+  dtos: CreateServerConfigFieldDto[],
+): ConfigField[] {
   const fields: ConfigField[] = []
-  for (const field of version.configurationFields) {
+  for (const field of dtos) {
     const type = field.type
     const value = asConfigValue(field.value)
     const options = field.options?.map((option) => {

@@ -69,7 +69,8 @@ public sealed record ServerDefinitionInfoDto(
 public sealed record ServerActionsDto(
     bool CanStart,
     bool CanStop,
-    bool CanDelete);
+    bool CanDelete,
+    bool CanRestart);
 
 public sealed record ServerMonitoringDto(
     ContainerMonitoringDto Container,

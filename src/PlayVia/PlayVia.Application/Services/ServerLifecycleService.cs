@@ -101,7 +101,8 @@ public sealed class ServerLifecycleService(
         string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        if (type is not (ServerOperationType.Start or ServerOperationType.Stop or ServerOperationType.Delete))
+        if (type is not (ServerOperationType.Start or ServerOperationType.Stop or ServerOperationType.Delete or
+            ServerOperationType.Restart))
         {
             throw new ServerRequestException(
                 ServerRequestFailureKind.Validation,
@@ -109,13 +110,18 @@ public sealed class ServerLifecycleService(
                 "This operation is not supported.");
         }
 
+        return await AcceptAsync(new ServerOperationCommand(ownerUserId, serverId, type, idempotencyKey), cancellationToken);
+    }
+
+    public async Task<ServerOperationAcceptedDto> AcceptAsync(
+        ServerOperationCommand command,
+        CancellationToken cancellationToken)
+    {
         var issues = new List<ServerIssue>();
-        ServerRequestValidator.ValidateIdempotencyKey(idempotencyKey, issues);
+        ServerRequestValidator.ValidateIdempotencyKey(command.IdempotencyKey, issues);
         Reject("request_invalid", "The request is invalid.", issues);
 
-        var accepted = await repository.AcceptOperationAsync(
-            new ServerOperationCommand(ownerUserId, serverId, type, idempotencyKey),
-            cancellationToken);
+        var accepted = await repository.AcceptOperationAsync(command, cancellationToken);
         Dispatch(accepted.OperationId);
         return accepted;
     }

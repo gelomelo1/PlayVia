@@ -1,4 +1,5 @@
 using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Domain.Enums;
 
 namespace PlayVia.Application.Interfaces;
@@ -40,9 +41,49 @@ public interface IDeploymentStrategy
     // data; succeeds when nothing was left to remove.
     Task DeleteAsync(ServerRuntimeReference server, CancellationToken cancellationToken);
 
-    Task SendCommandAsync(
+    // Null when the hosting mode gives PlayVia command and file access to a
+    // server's runtime; otherwise a safe explanation.
+    string? RuntimeAccessUnavailableReason { get; }
+
+    // Stops gracefully with the given grace period, or kills immediately.
+    Task StopAsync(
         ServerRuntimeReference server,
-        string command,
+        ShutdownMode mode,
+        TimeSpan gracePeriod,
+        CancellationToken cancellationToken);
+
+    // Re-renders the pinned package with a new configuration and recreates the
+    // runtime without starting it. Persistent storage is reattached, verified
+    // to be the same, and never removed.
+    Task<ServerDeploymentHandle> ReconfigureAsync(
+        ServerDeploymentContext context,
+        Func<ServerOperationStage, CancellationToken, Task> onStage,
+        CancellationToken cancellationToken);
+
+    // Runs fixed arguments in the running game service (the game console).
+    Task<ContainerCommandResult> ExecuteAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Runs fixed arguments with access to the service's persistent storage,
+    // whether or not the server is running (file management).
+    Task<ContainerCommandResult> RunUtilityAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Copies a workspace file or folder ("." for its content) into the service.
+    Task CopyToServiceAsync(
+        ServerRuntimeReference server,
+        string service,
+        IWorkspaceDirectory source,
+        string sourcePath,
+        string containerPath,
         CancellationToken cancellationToken);
 }
 

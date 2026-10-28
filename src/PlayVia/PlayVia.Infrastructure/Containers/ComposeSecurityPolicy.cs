@@ -66,7 +66,7 @@ public sealed class ComposeSecurityPolicy(ContainerRuntimeOptions options)
             }
         }
 
-        var namedVolumes = CheckTopLevelVolumes(root, issues);
+        var namedVolumes = CheckTopLevelVolumes(root, context.ProjectName, issues);
         CheckTopLevelNetworks(root, issues);
 
         if (root["services"] is not JsonObject services || services.Count == 0)
@@ -100,7 +100,7 @@ public sealed class ComposeSecurityPolicy(ContainerRuntimeOptions options)
             : new ComposePolicyResult(null, issues);
     }
 
-    private static HashSet<string> CheckTopLevelVolumes(JsonObject root, List<UploadIssue> issues)
+    private static HashSet<string> CheckTopLevelVolumes(JsonObject root, string projectName, List<UploadIssue> issues)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (root["volumes"] is not JsonObject volumes)
@@ -130,6 +130,15 @@ public sealed class ComposeSecurityPolicy(ContainerRuntimeOptions options)
             if (IsSet(volume["driver_opts"]))
             {
                 issues.Add(Issue($"The volume '{name}' sets driver options, which could expose host paths.", $"volumes.{name}.driver_opts"));
+            }
+
+            // Volume names are derived from the per-instance project, so each
+            // server's storage maps to exactly one managed volume that container
+            // recreation reattaches; a fixed name could be shared by servers.
+            if (volume["name"]?.GetValue<string>() is { } volumeName &&
+                !volumeName.Equals($"{projectName}_{name}", StringComparison.Ordinal))
+            {
+                issues.Add(Issue($"The volume '{name}' sets a fixed name; PlayVia names volumes per server.", $"volumes.{name}.name"));
             }
         }
 

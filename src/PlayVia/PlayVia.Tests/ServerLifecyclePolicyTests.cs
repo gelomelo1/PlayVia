@@ -66,11 +66,18 @@ public sealed class ServerLifecyclePolicyTests
         Assert.Null(ServerLifecyclePolicy.GetRejection(running, ServerOperationType.Stop, false));
         Assert.Equal("operation_in_progress", ServerLifecyclePolicy.GetRejection(running, ServerOperationType.Stop, true));
         Assert.Equal("server_already_created", ServerLifecyclePolicy.GetRejection(running, ServerOperationType.Create, false));
-        Assert.Equal("operation_not_supported", ServerLifecyclePolicy.GetRejection(running, ServerOperationType.UpdateConfiguration, false));
+        Assert.Null(ServerLifecyclePolicy.GetRejection(running, ServerOperationType.UpdateConfiguration, false));
+        Assert.Null(ServerLifecyclePolicy.GetRejection(running, ServerOperationType.Restart, false));
+        Assert.Equal("operation_in_progress", ServerLifecyclePolicy.GetRejection(running, ServerOperationType.ManageMods, true));
 
         var stopped = new ServerInstance { RuntimeState = ServerRuntimeState.Stopped, RuntimeId = "r" };
         Assert.Equal("server_already_stopped", ServerLifecyclePolicy.GetRejection(stopped, ServerOperationType.Stop, false));
         Assert.Null(ServerLifecyclePolicy.GetRejection(stopped, ServerOperationType.Start, false));
+        Assert.Equal("server_not_running", ServerLifecyclePolicy.GetRejection(stopped, ServerOperationType.Restart, false));
+        // File changes need provisioned storage but not a running server.
+        Assert.Null(ServerLifecyclePolicy.GetRejection(stopped, ServerOperationType.ManageWorlds, false));
+        Assert.Equal("server_not_provisioned", ServerLifecyclePolicy.GetRejection(
+            new ServerInstance { RuntimeState = ServerRuntimeState.Failed }, ServerOperationType.ManageMods, false));
 
         var failedCreate = new ServerInstance { RuntimeState = ServerRuntimeState.Failed };
         Assert.Equal("server_not_provisioned", ServerLifecyclePolicy.GetRejection(failedCreate, ServerOperationType.Start, false));

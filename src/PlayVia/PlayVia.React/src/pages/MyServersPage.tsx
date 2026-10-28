@@ -13,7 +13,16 @@ import {
   useGetApiMyServersDrafts,
   usePostApiMyServersDraftsDraftIdLaunch,
 } from '../api/generated/server-drafts/server-drafts'
-import type { ServerCardDto, ServerDraftDto } from '../api/generated/models'
+import { usePostApiMyServersServerIdRestart } from '../api/generated/server-management/server-management'
+import type {
+  ServerCardDto,
+  ServerDraftDto,
+  ServerShutdownRequest,
+} from '../api/generated/models'
+import {
+  ShutdownDialog,
+  type ShutdownKind,
+} from '../components/MyServersDetails/ShutdownDialog'
 import { InlineAlert } from '../components/Common/InlineAlert'
 import { NotFoundMessage } from '../components/Common/NotFoundMessage'
 import { RefreshButton } from '../components/Common/RefreshButton'
@@ -38,6 +47,7 @@ import { formatDateTime } from '../utils/format'
 const ACTION_LABELS: Record<ServerAction, string> = {
   start: 'Starting',
   stop: 'Stopping',
+  restart: 'Restarting',
   delete: 'Deleting',
 }
 
@@ -83,7 +93,12 @@ export function MyServersPage() {
     message: string
   } | null>(null)
 
+  const [shutdown, setShutdown] = useState<{
+    server: ServerCardDto
+    kind: ShutdownKind
+  } | null>(null)
   const startServer = usePostApiMyServersServerIdStart()
+  const restartServer = usePostApiMyServersServerIdRestart()
   const stopServer = usePostApiMyServersServerIdStop()
   const deleteServer = useDeleteApiMyServersServerId()
   const launchDraft = usePostApiMyServersDraftsDraftIdLaunch()
@@ -96,8 +111,14 @@ export function MyServersPage() {
   const handleServerAction = async (
     server: ServerCardDto,
     action: ServerAction,
+    shutdownRequest?: ServerShutdownRequest,
   ) => {
     if (pendingServerActions[server.id]) return
+    // Stop and restart are disruptive: they are confirmed in a dialog first.
+    if ((action === 'stop' || action === 'restart') && !shutdownRequest) {
+      setShutdown({ server, kind: action })
+      return
+    }
     setPendingServerActions((current) => ({ ...current, [server.id]: action }))
     setNotice(null)
     const idempotencyKey = createIdempotencyKey()
@@ -110,7 +131,12 @@ export function MyServersPage() {
       } else if (action === 'stop') {
         await stopServer.mutateAsync({
           serverId: server.id,
-          data: { idempotencyKey },
+          data: { ...shutdownRequest, idempotencyKey },
+        })
+      } else if (action === 'restart') {
+        await restartServer.mutateAsync({
+          serverId: server.id,
+          data: { ...shutdownRequest, idempotencyKey },
         })
       } else {
         await deleteServer.mutateAsync({
@@ -310,6 +336,17 @@ export function MyServersPage() {
           />
         </section>
       )}
+
+      <ShutdownDialog
+        kind={shutdown?.kind ?? null}
+        serverName={shutdown?.server.name ?? ''}
+        onClose={() => setShutdown(null)}
+        onConfirm={(kind, request) => {
+          const target = shutdown?.server
+          setShutdown(null)
+          if (target) void handleServerAction(target, kind, request)
+        }}
+      />
     </div>
   )
 }

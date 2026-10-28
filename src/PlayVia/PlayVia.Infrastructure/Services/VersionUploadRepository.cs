@@ -27,6 +27,7 @@ public sealed class VersionUploadRepository(
     {
         var issues = new List<UploadIssue>();
         long existingBytes = 0;
+        string? gameKey = null;
 
         if (serverDefinitionId is { } definitionId)
         {
@@ -42,6 +43,12 @@ public sealed class VersionUploadRepository(
                     Property: "serverDefinitionId"));
                 return new TargetResolution(null, issues);
             }
+
+            gameKey = await database.ServerDefinitions
+                .AsNoTracking()
+                .Where(item => item.Id == definitionId)
+                .Select(item => item.Game.ExternalProvider + ":" + item.Game.ExternalGameId)
+                .FirstOrDefaultAsync(cancellationToken);
 
             existingBytes = await database.ServerDefinitionVersionFiles
                 .AsNoTracking()
@@ -60,7 +67,12 @@ public sealed class VersionUploadRepository(
         }
         else if (newDefinition is not null)
         {
-            if (!await database.Games.AsNoTracking().AnyAsync(item => item.Id == newDefinition.GameId, cancellationToken))
+            gameKey = await database.Games
+                .AsNoTracking()
+                .Where(item => item.Id == newDefinition.GameId)
+                .Select(item => item.ExternalProvider + ":" + item.ExternalGameId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (gameKey is null)
             {
                 issues.Add(new UploadIssue(
                     "game_not_found",
@@ -79,7 +91,7 @@ public sealed class VersionUploadRepository(
             }
         }
 
-        return new TargetResolution(new DefinitionTarget(serverDefinitionId, existingBytes), issues);
+        return new TargetResolution(new DefinitionTarget(serverDefinitionId, existingBytes, gameKey), issues);
     }
 
     public async Task<IReadOnlyDictionary<string, BlobInfo>> GetArtifactsByHashAsync(
@@ -222,9 +234,24 @@ public sealed class VersionUploadRepository(
             UserManifestJson = command.UserManifestJson,
             ResolvedManifestJson = command.ResolvedManifestJson,
             MonitoringConfigurationJson = command.MonitoringConfigurationJson,
+            GameAdapterId = command.Adapter?.AdapterId,
+            AdapterConfigurationJson = command.Adapter?.NormalizedConfigurationJson,
+            FeaturesVerifiedAt = command.Adapter is null ? null : now,
             PublishedAt = command.Publish ? now : null
         };
         database.ServerDefinitionVersions.Add(version);
+
+        foreach (var feature in command.Adapter?.Features ?? [])
+        {
+            database.ServerDefinitionVersionFeatures.Add(new ServerDefinitionVersionFeature
+            {
+                ServerDefinitionVersionId = version.Id,
+                CreatedByUserId = command.OwnerUserId,
+                AdapterFeatureId = feature.FeatureId,
+                Verification = feature.Verification,
+                Reason = feature.Reason
+            });
+        }
 
         foreach (var file in command.Files)
         {

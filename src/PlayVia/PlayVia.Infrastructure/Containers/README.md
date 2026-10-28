@@ -15,3 +15,7 @@ For Test-mode servers the runtime also creates deployments without starting them
 (`CreateAsync`, `docker compose up --no-start`), re-attaches to a deployment from
 its durable workspace after a restart (`AttachAsync`), starts existing
 containers and reads `docker stats` resource usage.
+
+Server management adds fixed-argument `exec`, utility `run`, `cp`, `kill`,
+graceful `stop` and volume listing, and `RecreateAsync`, which never removes
+volumes. The security policy rejects fixed volume names.

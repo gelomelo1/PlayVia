@@ -1,0 +1,279 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using PlayVia.Application.Dtos.Adapters;
+using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Interfaces;
+using PlayVia.Application.Validations;
+using PlayVia.Domain.Enums;
+
+namespace PlayVia.Application.Services.Adapters.Minecraft;
+
+// The main Minecraft: Java Edition adapter. It verifies a version's declared
+// distribution and game version against its Compose service (for the
+// itzg/minecraft-server image: TYPE, VERSION, ENABLE_RCON, LEVEL, UID, GID),
+// derives the trusted folder layout, and delegates each capability to its
+// own feature implementation.
+public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContentAdapter
+{
+    public const string ItzgDataDirectory = "/data";
+
+    [GeneratedRegex(@"^(?:docker\.io/)?itzg/minecraft-server(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex ItzgImagePattern();
+
+    [GeneratedRegex("^[0-9]{1,9}$", RegexOptions.CultureInvariant)]
+    private static partial Regex IdPattern();
+
+    private static readonly Dictionary<string, MinecraftDistribution> Distributions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["vanilla"] = MinecraftDistribution.Vanilla,
+        ["paper"] = MinecraftDistribution.Paper,
+        ["purpur"] = MinecraftDistribution.Purpur,
+        ["fabric"] = MinecraftDistribution.Fabric,
+        ["quilt"] = MinecraftDistribution.Quilt,
+        ["forge"] = MinecraftDistribution.Forge,
+        ["neoforge"] = MinecraftDistribution.NeoForge
+    };
+
+    private readonly MinecraftPlayerListFeature playerList = new();
+    private readonly IReadOnlyDictionary<string, IMinecraftFeature> features;
+    private readonly IReadOnlyList<IMinecraftMetricFeature> metrics;
+    private readonly TimeProvider timeProvider;
+
+    public MinecraftAdapter(TimeProvider timeProvider)
+    {
+        this.timeProvider = timeProvider;
+        var playerCount = new MinecraftPlayerCountFeature();
+        metrics = [new MinecraftTpsFeature(), new MinecraftMsptFeature(), new MinecraftLoadedEntitiesFeature()];
+        IMinecraftFeature[] all =
+        [
+            playerCount, playerList, .. metrics, new MinecraftLoadedChunksFeature(),
+            new MinecraftPlayerHistoryFeature(playerCount), new MinecraftGracefulShutdownFeature(),
+            new MinecraftGameCommandsFeature(), new MinecraftContainerCommandsFeature(),
+            new MinecraftManagedConfigurationFeature(), new MinecraftModManagementFeature(),
+            new MinecraftWorldManagementFeature()
+        ];
+        features = all.ToDictionary(feature => feature.Key, StringComparer.Ordinal);
+    }
+
+    public string Key => AdapterCatalog.MinecraftKey;
+
+    public IReadOnlyCollection<string> ImplementedFeatures => features.Keys.ToArray();
+
+    public IMinecraftFeature? FindFeature(string key) => features.GetValueOrDefault(key);
+
+    public AdapterValidationResult Validate(AdapterValidationContext context)
+    {
+        var issues = new List<UploadIssue>();
+        var runtime = BuildRuntime(context, issues);
+        if (runtime is null || issues.Count > 0)
+        {
+            return new AdapterValidationResult(null, [], issues);
+        }
+
+        var evaluations = context.Configuration.Features
+            .Select(key => features.TryGetValue(key, out var feature)
+                ? feature.Evaluate(runtime)
+                : new FeatureEvaluation(key, FeatureVerification.Unsupported, "The Minecraft adapter does not implement this feature."))
+            .ToArray();
+        return new AdapterValidationResult(runtime.Serialize(), evaluations, []);
+    }
+
+    public string? GetService(string normalizedConfigurationJson) =>
+        MinecraftRuntime.Load(normalizedConfigurationJson)?.Service;
+
+    // Evaluates every implemented feature, for tests and diagnostics.
+    public IReadOnlyList<FeatureEvaluation> EvaluateAll(MinecraftRuntime runtime) =>
+        features.Values.Select(feature => feature.Evaluate(runtime)).ToArray();
+
+    public MinecraftRuntime? BuildRuntime(AdapterValidationContext context, List<UploadIssue> issues)
+    {
+        var configuration = context.Configuration;
+        if (configuration.Runtime.ValueKind != JsonValueKind.Object)
+        {
+            issues.Add(Issue("The Minecraft adapter requires a runtime object with distribution and gameVersion.", "adapter.runtime"));
+            return null;
+        }
+
+        string? distributionText = null;
+        string? gameVersion = null;
+        foreach (var property in configuration.Runtime.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "distribution" when property.Value.ValueKind == JsonValueKind.String:
+                    distributionText = property.Value.GetString();
+                    break;
+                case "gameVersion" when property.Value.ValueKind == JsonValueKind.String:
+                    gameVersion = property.Value.GetString();
+                    break;
+                default:
+                    issues.Add(Issue($"The runtime property '{Shorten(property.Name)}' is not supported or has the wrong type.", $"adapter.runtime.{Shorten(property.Name)}"));
+                    break;
+            }
+        }
+
+        if (distributionText is null || !Distributions.TryGetValue(distributionText, out var distribution))
+        {
+            issues.Add(Issue(
+                $"runtime.distribution must be one of: {string.Join(", ", Distributions.Keys)}.",
+                "adapter.runtime.distribution"));
+            return null;
+        }
+
+        if (!MinecraftVersion.IsValidLabel(gameVersion))
+        {
+            issues.Add(Issue(
+                "runtime.gameVersion must be \"latest\" or a release such as \"1.21.1\". Snapshots cannot be verified.",
+                "adapter.runtime.gameVersion"));
+            return null;
+        }
+
+        gameVersion = gameVersion!.Equals(MinecraftVersion.Latest, StringComparison.OrdinalIgnoreCase)
+            ? MinecraftVersion.Latest
+            : gameVersion;
+
+        var service = context.Service;
+        var image = service.Image;
+        var isItzg = image is not null && ItzgImagePattern().IsMatch(image);
+        var hasSlp = context.Monitoring?.Game is { Type: "minecraft-slp" } monitor &&
+            monitor.Service == configuration.Service;
+
+        if (!isItzg)
+        {
+            return new MinecraftRuntime(
+                configuration.Service, configuration.Features, distribution, gameVersion, image, false, null, hasSlp, null,
+                "PlayVia can only verify the distribution, version and folder layout of the itzg/minecraft-server image.");
+        }
+
+        var environment = service.Environment;
+        string? unverified = null;
+
+        // TYPE and VERSION select what the image installs; they must match the declaration.
+        var type = environment.GetValueOrDefault("TYPE", "VANILLA");
+        if (IsConfigurable(type))
+        {
+            unverified = "TYPE is configurable per server, so the distribution cannot be verified.";
+        }
+        else if (!Distributions.TryGetValue(type, out var actual) || actual != distribution)
+        {
+            issues.Add(Issue(
+                $"The declared distribution '{distributionText}' does not match the service's TYPE '{Shorten(type)}'.",
+                "adapter.runtime.distribution"));
+        }
+
+        var version = environment.GetValueOrDefault("VERSION", "LATEST");
+        if (IsConfigurable(version))
+        {
+            unverified ??= "VERSION is configurable per server, so the Minecraft version cannot be verified.";
+        }
+        else if (!string.Equals(version, gameVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(Issue(
+                $"The declared gameVersion '{gameVersion}' does not match the service's VERSION '{Shorten(version)}'.",
+                "adapter.runtime.gameVersion"));
+        }
+
+        var rcon = environment.GetValueOrDefault("ENABLE_RCON", "true");
+        var console = string.Equals(rcon, "true", StringComparison.OrdinalIgnoreCase)
+            ? MinecraftRuntime.RconCliConsole
+            : null;
+
+        // The layout is known only when every value that shapes it is fixed.
+        var level = environment.GetValueOrDefault("LEVEL", "world");
+        var uid = environment.GetValueOrDefault("UID", "1000");
+        var gid = environment.GetValueOrDefault("GID", "1000");
+        var layout = Domain.Validations.ServerContentNamePolicy.IsValidWorldName(level) &&
+                     IdPattern().IsMatch(uid) && IdPattern().IsMatch(gid)
+            ? new MinecraftLayout(
+                ItzgDataDirectory,
+                ItzgDataDirectory + "/mods",
+                ItzgDataDirectory + "/unloaded_mods",
+                level,
+                ItzgDataDirectory + "/playvia_worlds",
+                $"{uid}:{gid}")
+            : null;
+
+        return new MinecraftRuntime(
+            configuration.Service, configuration.Features, distribution, gameVersion, image, true, console, hasSlp,
+            layout, unverified);
+    }
+
+    public async Task<IReadOnlyList<MetricReading>> ReadMetricsAsync(
+        string normalizedConfigurationJson,
+        IReadOnlySet<string> verifiedFeatures,
+        IGameConsole console,
+        CancellationToken cancellationToken)
+    {
+        var session = new MinecraftConsoleSession(console, timeProvider);
+        var readings = new List<MetricReading>();
+        foreach (var metric in metrics)
+        {
+            readings.Add(verifiedFeatures.Contains(metric.Key)
+                ? await metric.ReadAsync(session, cancellationToken)
+                : new MetricReading(metric.Key, MetricState.Unsupported, null,
+                    "This server definition version does not declare a verified source for this metric.", null));
+        }
+
+        readings.Add(new MetricReading(
+            FeatureKeys.LoadedChunks,
+            MetricState.Unsupported,
+            null,
+            features[FeatureKeys.LoadedChunks].Evaluate(MinecraftRuntime.Load(normalizedConfigurationJson)!).Reason,
+            null));
+        return readings;
+    }
+
+    public Task<PlayerListReading> ReadPlayersAsync(
+        string normalizedConfigurationJson,
+        IGameConsole console,
+        CancellationToken cancellationToken) =>
+        playerList.ReadAsync(new MinecraftConsoleSession(console, timeProvider), cancellationToken);
+
+    public ConsoleCommandPlan PlanCommand(string normalizedConfigurationJson, string command)
+    {
+        var validation = GameCommandPolicy.Validate(command);
+        return validation.Command is { } normalized
+            ? new ConsoleCommandPlan(MinecraftRuntime.ConsoleArguments(normalized), null, null)
+            : new ConsoleCommandPlan(null, validation.Code, validation.Message);
+    }
+
+    public IReadOnlyList<string>? BroadcastCommand(string normalizedConfigurationJson, string message) =>
+        MinecraftRuntime.Load(normalizedConfigurationJson) is { HasConsole: true }
+            ? MinecraftRuntime.ConsoleArguments("say " + message)
+            : null;
+
+    public ContentLayout? GetLayout(string normalizedConfigurationJson) =>
+        MinecraftRuntime.Load(normalizedConfigurationJson) is { Layout: { } layout } runtime
+            ? new ContentLayout(
+                runtime.Service,
+                layout.DataDirectory,
+                MinecraftModManagementFeature.ModLoaders.Contains(runtime.Distribution) ? layout.ModsDirectory : null,
+                MinecraftModManagementFeature.ModLoaders.Contains(runtime.Distribution) ? layout.StagedModsDirectory : null,
+                layout.ActiveWorld,
+                layout.StagedWorldsDirectory,
+                layout.FileOwner)
+            : null;
+
+    public Task<ContentValidationResult> ValidateModsAsync(
+        string normalizedConfigurationJson,
+        IWorkspaceDirectory extracted,
+        IReadOnlyList<PackageFile> files,
+        CancellationToken cancellationToken)
+    {
+        var runtime = MinecraftRuntime.Load(normalizedConfigurationJson);
+        return runtime is null
+            ? Task.FromResult(new ContentValidationResult([], [new UploadIssue("mods_unsupported", "This server does not support mods.")], []))
+            : MinecraftModInspector.ValidateAsync(runtime.Distribution, extracted, files, cancellationToken);
+    }
+
+    public ContentValidationResult ValidateWorld(string normalizedConfigurationJson, IReadOnlyList<PackageFile> files) =>
+        MinecraftWorldInspector.Validate(files);
+
+    private static bool IsConfigurable(string value) => value.Contains("{{", StringComparison.Ordinal);
+
+    private static UploadIssue Issue(string message, string property) =>
+        new("adapter_configuration_invalid", message, Property: property);
+
+    private static string Shorten(string value) =>
+        value.Length <= 64 ? value : value[..64] + "...";
+}

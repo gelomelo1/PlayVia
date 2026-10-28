@@ -45,6 +45,16 @@ public sealed partial class DockerComposeRuntime(
     [GeneratedRegex(@"^\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?i?B|[kKMGT]B)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex SizePattern();
 
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ServiceNamePattern();
+
+    // Absolute container paths of plain segments; no "..", no shell characters.
+    [GeneratedRegex(@"^(/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){1,16}/?$", RegexOptions.CultureInvariant)]
+    private static partial Regex ContainerPathPattern();
+
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$", RegexOptions.CultureInvariant)]
+    private static partial Regex VolumeNamePattern();
+
     private readonly ConcurrentDictionary<string, DeploymentContext> deployments = new();
 
     private ContainerRuntimeOptions Options => runtimeOptions.Value;
@@ -68,6 +78,19 @@ public sealed partial class DockerComposeRuntime(
             "Creating the deployment timed out.",
             "The deployment could not be created",
             cancellationToken);
+
+    // Without --volumes and without removal on failure: the server's named
+    // volumes, which hold its game data, are always reattached by name.
+    public Task<ContainerDeployment> RecreateAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken) =>
+        DeployAsync(
+            request,
+            ["up", "--no-start", "--no-build", "--quiet-pull", "--force-recreate"],
+            "Recreating the deployment timed out.",
+            "The deployment could not be recreated",
+            cancellationToken,
+            removeOnFailure: false);
 
     public Task<ContainerDeployment> AttachAsync(
         ContainerDeploymentRequest request,
@@ -143,7 +166,8 @@ public sealed partial class DockerComposeRuntime(
         IReadOnlyList<string> upCommand,
         string timeoutMessage,
         string failureMessage,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool removeOnFailure = true)
     {
         Options.Validate();
         var context = CreateContext(request);
@@ -170,7 +194,7 @@ public sealed partial class DockerComposeRuntime(
                     $"{failureMessage}: {Summarize(result.StandardError, context)}");
             }
         }
-        catch
+        catch when (removeOnFailure)
         {
             // A failed or cancelled start may leave a partial deployment behind.
             await RemoveQuietlyAsync(context);
@@ -270,6 +294,177 @@ public sealed partial class DockerComposeRuntime(
                 Options.CommandTimeout,
                 cancellationToken),
             "The deployment could not be stopped.");
+    }
+
+    public async Task StopAsync(
+        ContainerDeployment deployment,
+        TimeSpan gracePeriod,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var seconds = Math.Max(0, (int)Math.Ceiling(gracePeriod.TotalSeconds));
+        await EnsureSucceededAsync(
+            await ComposeAsync(
+                context,
+                ["stop", "--timeout", seconds.ToString(CultureInfo.InvariantCulture)],
+                Options.CommandTimeout + TimeSpan.FromSeconds(seconds),
+                cancellationToken),
+            "The deployment could not be stopped.");
+    }
+
+    public async Task KillAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var result = await ComposeAsync(context, ["kill"], Options.CommandTimeout, cancellationToken);
+        // Killing an already stopped deployment reports an error; inspection decides.
+        if (result.TimedOut)
+        {
+            throw new ContainerRuntimeException(ContainerFailureKind.StartFailed, "The deployment could not be killed.");
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> ListVolumesAsync(
+        ContainerDeployment deployment,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var result = await RunDockerAsync(
+            context,
+            ["volume", "ls", "--filter", $"label=com.docker.compose.project={context.ProjectName}", "--format", "{{.Name}}"],
+            Options.CommandTimeout,
+            cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The deployment's volumes could not be listed.");
+        }
+
+        return result.StandardOutput
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(name => VolumeNamePattern().IsMatch(name))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public Task<ContainerCommandResult> ExecAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        RunCommandAsync(deployment, service, arguments, timeout, ["exec", "-T", service], cancellationToken);
+
+    public Task<ContainerCommandResult> RunUtilityAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        arguments.Count == 0
+            ? throw new ArgumentException("A command is required.", nameof(arguments))
+            : RunCommandAsync(
+                deployment,
+                service,
+                arguments.Skip(1).ToArray(),
+                timeout,
+                ["run", "--rm", "--no-deps", "-T", "--pull", "never", "--entrypoint", arguments[0], service],
+                cancellationToken);
+
+    public async Task CopyToServiceAsync(
+        ContainerDeployment deployment,
+        string service,
+        IWorkspaceDirectory source,
+        string sourcePath,
+        string containerPath,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        if (!ContainerPathPattern().IsMatch(containerPath))
+        {
+            throw new ArgumentException("The container path is invalid.", nameof(containerPath));
+        }
+
+        if (source is not LocalWorkspaceDirectory workspace)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The Docker Compose runtime requires a local workspace.");
+        }
+
+        // "." copies the folder's content; any other path must stay inside the workspace.
+        var root = Path.GetFullPath(workspace.ContentPath);
+        var local = sourcePath == "."
+            ? root + Path.DirectorySeparatorChar + "."
+            : Path.GetFullPath(Path.Combine(root, sourcePath));
+        if (sourcePath != "." && !local.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The source path is outside the workspace.", nameof(sourcePath));
+        }
+
+        var container = await FindContainerAsync(context, service, cancellationToken);
+        var result = await RunDockerAsync(
+            context, ["cp", local, $"{container}:{containerPath}"], Options.StartTimeout, cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut)
+        {
+            logger.LogWarning(
+                "Copying into {Project}/{Service} failed: {Error}",
+                context.ProjectName,
+                service,
+                Summarize(result.StandardError, context));
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.StartFailed,
+                "The files could not be copied into the server's storage.");
+        }
+    }
+
+    private async Task<ContainerCommandResult> RunCommandAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        IReadOnlyList<string> prefix,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        var result = await ComposeAsync(context, [.. prefix, .. arguments], timeout, cancellationToken);
+        if (result.ExitCode != 0 && !result.TimedOut)
+        {
+            logger.LogInformation(
+                "Command in {Project}/{Service} exited with {ExitCode}: {Error}",
+                context.ProjectName,
+                service,
+                result.ExitCode,
+                Summarize(result.StandardError, context));
+        }
+
+        return new ContainerCommandResult(result.ExitCode, result.StandardOutput, result.TimedOut);
+    }
+
+    private async Task<string> FindContainerAsync(
+        DeploymentContext context,
+        string service,
+        CancellationToken cancellationToken)
+    {
+        var ids = await ComposeAsync(context, ["ps", "--all", "--quiet", service], Options.CommandTimeout, cancellationToken);
+        return ids.ExitCode == 0 && !ids.TimedOut &&
+               ids.StandardOutput
+                   .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                   .FirstOrDefault(id => ContainerIdPattern().IsMatch(id)) is { } id
+            ? id
+            : throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The server's container was not found.");
+    }
+
+    private static void RequireService(string service)
+    {
+        if (!ServiceNamePattern().IsMatch(service))
+        {
+            throw new ArgumentException("The service name is invalid.", nameof(service));
+        }
     }
 
     public async Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken)

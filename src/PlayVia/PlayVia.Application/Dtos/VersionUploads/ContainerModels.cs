@@ -35,6 +35,10 @@ public sealed record ContainerDeploymentStatus(
     // Host at which PublishedLoopbackPorts are reachable from the PlayVia process.
     string EndpointHost = "127.0.0.1");
 
+// Exit code and bounded output of a command run inside a container. Output is
+// untrusted; never show it to users without sanitizing it.
+public sealed record ContainerCommandResult(int ExitCode, string Output, bool TimedOut);
+
 // Runtime-reported resource usage; values the runtime cannot provide are null.
 public sealed record ContainerResourceUsage(
     double? CpuPercent,

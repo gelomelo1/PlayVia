@@ -29,6 +29,11 @@ public sealed class ServerDefinitionVersionConfiguration
             x.Version
         }).IsUnique();
 
+        builder.HasOne(x => x.GameAdapter)
+            .WithMany(x => x.ServerDefinitionVersions)
+            .HasForeignKey(x => x.GameAdapterId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne(x => x.ServerDefinition)
             .WithMany(x => x.Versions)
             .HasForeignKey(x => x.ServerDefinitionId)

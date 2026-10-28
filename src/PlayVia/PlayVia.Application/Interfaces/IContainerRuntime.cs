@@ -49,6 +49,51 @@ public interface IContainerRuntime
 
     Task StopAsync(ContainerDeployment deployment, CancellationToken cancellationToken);
 
+    // Stops with an explicit grace period for the processes to save and exit.
+    Task StopAsync(ContainerDeployment deployment, TimeSpan gracePeriod, CancellationToken cancellationToken);
+
+    // Kills the containers immediately (no grace period).
+    Task KillAsync(ContainerDeployment deployment, CancellationToken cancellationToken);
+
+    // Validates like CreateAsync and recreates the deployment's containers from
+    // a changed package without starting them. Named volumes are reattached by
+    // name and are never removed, also not when recreation fails.
+    Task<ContainerDeployment> RecreateAsync(
+        ContainerDeploymentRequest request,
+        CancellationToken cancellationToken);
+
+    // Names of the deployment's named volumes (its persistent storage).
+    Task<IReadOnlyList<string>> ListVolumesAsync(ContainerDeployment deployment, CancellationToken cancellationToken);
+
+    // Runs a fixed argument list (never a shell string) in the running
+    // container of a service. Throws ContainerRuntimeException when the
+    // command cannot be run; a non-zero exit code is returned, not thrown.
+    Task<ContainerCommandResult> ExecAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Runs a fixed argument list as the entrypoint of a temporary container of
+    // the service, with the service's volumes; works while the server is stopped.
+    Task<ContainerCommandResult> RunUtilityAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Copies a file or folder of a workspace into the service's container
+    // (running or stopped), including its mounted volumes.
+    Task CopyToServiceAsync(
+        ContainerDeployment deployment,
+        string service,
+        IWorkspaceDirectory source,
+        string sourcePath,
+        string containerPath,
+        CancellationToken cancellationToken);
+
     Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken);
 
     // Bounded, sanitized output for server-side diagnostics only; never show

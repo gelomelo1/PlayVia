@@ -26,3 +26,9 @@ monitoring-configuration parsing) and `ServerMonitoringService` (cached, bounded
 failure-isolated snapshots) implement monitoring. `MyServersService` builds the
 My Servers page and `ServerDraftService` manages drafts; `GameMetadataLookup`
 batches external game metadata without failing the page.
+
+`Adapters/` holds the adapter catalog (registry seed), the generic
+`AdapterConfigurationValidator` and the Minecraft adapter with one class per
+feature. `ServerManagementService`, `ServerContentService`,
+`ServerCapabilityEvaluator` and `PlayerHistoryJob` implement the server details
+page; see docs/adapters-and-server-management.md.

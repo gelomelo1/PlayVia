@@ -10,6 +10,8 @@ public static class ServerLifecycleMessages
         "operation_in_progress" => "Another operation is already in progress for this server. Wait for it to finish.",
         "server_not_provisioned" => "The server has no runtime resources to start or stop. Delete it and create it again.",
         "server_already_running" => "The server is already running.",
+        "server_not_running" => "The server is not running. Start it instead.",
+        "configuration_changed" => "The configuration was changed by another request. Reload it and try again.",
         "server_already_stopped" => "The server is already stopped.",
         "server_already_created" => "The server was already created.",
         "server_changed" => "The server changed while the request was processed. Refresh and try again.",
@@ -24,6 +26,10 @@ public static class ServerLifecycleMessages
         Domain.Enums.ServerOperationType.Start => "The server is starting.",
         Domain.Enums.ServerOperationType.Stop => "The server is stopping.",
         Domain.Enums.ServerOperationType.Delete => "The server is being deleted.",
+        Domain.Enums.ServerOperationType.Restart => "The server is restarting.",
+        Domain.Enums.ServerOperationType.UpdateConfiguration => "The configuration change was accepted.",
+        Domain.Enums.ServerOperationType.ManageMods => "The mod change was accepted.",
+        Domain.Enums.ServerOperationType.ManageWorlds => "The world change was accepted.",
         _ => "The operation was accepted."
     };
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { ServerCardDto } from '../../api/generated/models'
 import HostingModeBadge from '../Common/HostingModeBadge'
 import StatusBadge from '../Common/StatusBadge'
@@ -6,7 +7,7 @@ import { formatDuration } from '../../utils/format'
 import { ServerMonitoringDetails } from './ServerMonitoringDetails'
 import { ServerOperationProgress } from './ServerOperationProgress'
 
-export type ServerAction = 'start' | 'stop' | 'delete'
+export type ServerAction = 'start' | 'stop' | 'restart' | 'delete'
 
 interface ServerCardProps {
   server: ServerCardDto
@@ -166,6 +167,16 @@ export function ServerCard({
                     {pendingAction === 'start' ? 'Starting…' : 'Start'}
                   </button>
                 )}
+                {server.actions.canRestart && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onAction(server, 'restart')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border bg-secondary text-secondary-foreground text-xs font-semibold hover:text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {pendingAction === 'restart' ? 'Restarting…' : 'Restart…'}
+                  </button>
+                )}
                 {server.actions.canStop && (
                   <button
                     type="button"
@@ -180,7 +191,7 @@ export function ServerCard({
                     >
                       <path d="M6 6h12v12H6z" />
                     </svg>
-                    {pendingAction === 'stop' ? 'Stopping…' : 'Stop'}
+                    {pendingAction === 'stop' ? 'Stopping…' : 'Stop…'}
                   </button>
                 )}
                 {server.currentOperation && (
@@ -214,6 +225,13 @@ export function ServerCard({
                 )}
               </>
             )}
+            <Link
+              to={`/my-servers/${server.id}`}
+              className="px-3 py-1.5 rounded-md border border-primary/40 bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors"
+              aria-label={`Open details of ${server.name}`}
+            >
+              Details
+            </Link>
             <button
               type="button"
               onClick={() => setExpanded((value) => !value)}

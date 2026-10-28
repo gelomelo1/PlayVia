@@ -28,7 +28,10 @@ public sealed record ServerOperationCommand(
     Guid OwnerUserId,
     Guid ServerInstanceId,
     ServerOperationType Type,
-    string? IdempotencyKey);
+    string? IdempotencyKey,
+    string PayloadJson = "{}",
+    // Saved with the operation for UpdateConfiguration requests.
+    ConfigurationChange? Configuration = null);
 
 public enum ClaimOutcome
 {
@@ -58,8 +61,12 @@ public sealed record ServerOperationExecution(
     string UserManifestJson,
     string? ResolvedManifestJson,
     string? MonitoringConfigurationJson,
-    // Loaded for Create operations only.
-    IReadOnlyList<ServerPackageFile> Files);
+    // Loaded for Create and UpdateConfiguration operations only.
+    IReadOnlyList<ServerPackageFile> Files,
+    string PayloadJson = "{}",
+    long ConfigurationRevision = 1,
+    string? AdapterConfigurationJson = null,
+    IReadOnlyList<string>? VerifiedFeatures = null);
 
 public sealed record ServerOperationFailure(
     ServerOperationStage Stage,
@@ -81,7 +88,9 @@ public sealed record ServerOperationEntry(
     DateTimeOffset CreatedAt,
     DateTimeOffset? StartedAt,
     DateTimeOffset? UpdatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string PayloadJson = "{}",
+    DateTimeOffset? CancellationRequestedAt = null);
 
 public sealed record ServerCardEntry(
     Guid Id,

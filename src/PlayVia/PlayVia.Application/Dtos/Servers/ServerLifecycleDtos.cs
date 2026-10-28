@@ -14,7 +14,10 @@ public enum ServerLifecycleStatus
     Stopped = 4,
     Deleting = 5,
     Failed = 6,
-    Unknown = 7
+    Unknown = 7,
+    Restarting = 8,
+    // A configuration, mod or world change is in progress.
+    Updating = 9
 }
 
 public enum ServerOperationStepState

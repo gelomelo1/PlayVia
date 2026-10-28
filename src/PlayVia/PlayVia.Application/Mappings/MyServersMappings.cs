@@ -28,9 +28,12 @@ public static class MyServersMappings
             return active.Type switch
             {
                 ServerOperationType.Create => ServerLifecycleStatus.Creating,
-                ServerOperationType.Start or ServerOperationType.Restart => ServerLifecycleStatus.Starting,
+                ServerOperationType.Start => ServerLifecycleStatus.Starting,
+                ServerOperationType.Restart => ServerLifecycleStatus.Restarting,
                 ServerOperationType.Stop => ServerLifecycleStatus.Stopping,
                 ServerOperationType.Delete => ServerLifecycleStatus.Deleting,
+                ServerOperationType.UpdateConfiguration or ServerOperationType.ManageMods or
+                    ServerOperationType.ManageWorlds => ServerLifecycleStatus.Updating,
                 _ => ServerLifecycleStatus.Unknown
             };
         }
@@ -45,7 +48,8 @@ public static class MyServersMappings
     }
 
     public static long? UptimeSeconds(ServerCardEntry entry, ServerLifecycleStatus status, DateTimeOffset now) =>
-        status is ServerLifecycleStatus.Running or ServerLifecycleStatus.Stopping &&
+        status is ServerLifecycleStatus.Running or ServerLifecycleStatus.Stopping or ServerLifecycleStatus.Restarting
+            or ServerLifecycleStatus.Updating &&
         entry.RunningSince is { } since
             ? Math.Max(0, (long)(now - since).TotalSeconds)
             : null;
@@ -64,7 +68,8 @@ public static class MyServersMappings
         return new ServerActionsDto(
             ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Start, active) is null,
             ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Stop, active) is null,
-            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Delete, active) is null);
+            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Delete, active) is null,
+            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Restart, active) is null);
     }
 
     public static ServerOperationProgressDto ToProgress(ServerOperationEntry operation) =>
@@ -77,7 +82,8 @@ public static class MyServersMappings
             string.IsNullOrEmpty(operation.StatusMessage)
                 ? ServerOperationStages.Message(operation.Type, operation.Stage)
                 : operation.StatusMessage,
-            ServerOperationStages.Steps(operation.Type, operation.Status, operation.Stage),
+            ServerOperationStages.Steps(
+                operation.Type, operation.Status, operation.Stage, ServerOperationPayload.Parse(operation.PayloadJson)),
             operation.ErrorCode,
             operation.ErrorMessage,
             ParseIssues(operation.IssuesJson),

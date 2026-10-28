@@ -22,13 +22,35 @@ public sealed class ServerLifecycleOptions
     public TimeSpan MonitoringTimeout { get; set; } = TimeSpan.FromSeconds(4);
     public int MaxConcurrentMonitoringRequests { get; set; } = 4;
 
+    // Time a graceful stop gives the game to save before it is killed.
+    public TimeSpan GracefulStopTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    // Length of the in-game countdown before a warned stop or restart.
+    public TimeSpan ShutdownWarningDuration { get; set; } = TimeSpan.FromMinutes(5);
+
+    public TimeSpan ConsoleCommandTimeout { get; set; } = TimeSpan.FromSeconds(10);
+    public TimeSpan FileCommandTimeout { get; set; } = TimeSpan.FromMinutes(2);
+    public int MaxConsoleOutputCharacters { get; set; } = 8000;
+
+    // Player-count history: at most one sample per server per interval, kept
+    // for the retention period; each collector run handles a bounded batch.
+    public TimeSpan PlayerHistoryInterval { get; set; } = TimeSpan.FromMinutes(5);
+    public TimeSpan MetricRetention { get; set; } = TimeSpan.FromDays(7);
+    public int MaxHistoryServersPerRun { get; set; } = 50;
+
     public void Validate()
     {
         if (OperationTimeout <= TimeSpan.Zero || ReadinessTimeout <= TimeSpan.Zero ||
             ReadinessTimeout >= OperationTimeout || CleanupTimeout <= TimeSpan.Zero ||
             PendingRedispatchAge <= TimeSpan.Zero || StaleRunningAge <= OperationTimeout ||
             MonitoringCacheDuration < TimeSpan.Zero || MonitoringTimeout <= TimeSpan.Zero ||
-            MaxConcurrentMonitoringRequests <= 0)
+            MaxConcurrentMonitoringRequests <= 0 ||
+            GracefulStopTimeout <= TimeSpan.Zero || ShutdownWarningDuration < TimeSpan.Zero ||
+            ShutdownWarningDuration + GracefulStopTimeout + ReadinessTimeout >= OperationTimeout ||
+            ConsoleCommandTimeout <= TimeSpan.Zero || FileCommandTimeout <= TimeSpan.Zero ||
+            MaxConsoleOutputCharacters <= 0 ||
+            PlayerHistoryInterval < TimeSpan.FromMinutes(1) || MetricRetention < TimeSpan.FromDays(1) ||
+            MaxHistoryServersPerRun <= 0)
         {
             throw new InvalidOperationException("ServerLifecycle configuration is invalid.");
         }

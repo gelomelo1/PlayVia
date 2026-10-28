@@ -14,6 +14,7 @@ using System.Net;
 using System.Threading.RateLimiting;
 using PlayVia.Infrastructure.Authentication;
 using Hangfire;
+using PlayVia.Api.Extensions;
 using PlayVia.Api.Middleware;
 using PlayVia.Application.Dtos.Games;
 using PlayVia.Application.Dtos.Servers;
@@ -152,6 +153,17 @@ builder.Services.AddRateLimiter(options =>
     AddIpPolicy(options, "login", 10, TimeSpan.FromMinutes(1));
     AddIpPolicy(options, "password-reset-request", 5, TimeSpan.FromMinutes(1));
     AddIpPolicy(options, "password-reset-complete", 10, TimeSpan.FromMinutes(1));
+    // Game console commands, per signed-in user.
+    options.AddPolicy("server-console", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.GetUserId()?.ToString() ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 var dataProtectionKeyPath = builder.Configuration["DataProtection:KeyPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeyPath))
@@ -239,9 +251,10 @@ HangfireRecurringJobs.Register(
     app.Services.GetRequiredService<IRecurringJobManager>(),
     app.Configuration);
 app.UseForwardedHeaders();
-app.UseRateLimiter();
 app.UseExceptionHandler();
 app.UseAuthentication();
+// After authentication so per-user policies can partition by the signed-in user.
+app.UseRateLimiter();
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())

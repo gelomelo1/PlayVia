@@ -51,6 +51,18 @@ const STATUS_CONFIG: Record<
     label: 'Failed',
     pulse: false,
   },
+  restarting: {
+    dot: 'bg-status-starting',
+    text: 'text-status-starting',
+    label: 'Restarting',
+    pulse: true,
+  },
+  updating: {
+    dot: 'bg-status-deploying',
+    text: 'text-status-deploying',
+    label: 'Applying changes',
+    pulse: true,
+  },
   unknown: {
     dot: 'bg-status-stopped',
     text: 'text-muted-foreground',

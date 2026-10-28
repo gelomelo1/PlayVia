@@ -31,6 +31,7 @@ public sealed class VersionUploadPipeline(
     ISmokeTestRunner smokeTest,
     IArtifactBlobStore blobStore,
     IGameMonitorRegistry monitorRegistry,
+    Adapters.AdapterConfigurationValidator adapterValidator,
     PackageLimits limits,
     SmokeTestPolicy smokePolicy,
     ILogger<VersionUploadPipeline> logger) : IVersionUploadPipeline
@@ -164,6 +165,23 @@ public sealed class VersionUploadPipeline(
         Require("tokens_invalid", "The package contains invalid PlayVia file tokens.", resolution.Issues);
         var resolved = resolution.Manifest!;
 
+        // Stage 5b - adapter and declared features against the package's Compose source.
+        await EnterAsync(run, VersionUploadStage.ValidatingFeatures, cancellationToken);
+        string composeSource;
+        await using (var compose = await run.Extracted.OpenReadAsync(PackageConventions.ComposeFileName, cancellationToken))
+        using (var reader = new StreamReader(compose))
+        {
+            composeSource = await reader.ReadToEndAsync(cancellationToken);
+        }
+
+        var (adapter, adapterIssues) = await adapterValidator.ValidateAsync(
+            request.AdapterConfigurationJson,
+            target.Target.GameKey ?? string.Empty,
+            composeSource,
+            monitoring.Configuration,
+            cancellationToken);
+        Require("adapter_configuration_invalid", "The adapter configuration or a declared feature is invalid.", adapterIssues);
+
         // Stage 6 - rendered test copy.
         await EnterAsync(run, VersionUploadStage.PreparingSmokeTest, cancellationToken);
         var values = valueResolver.Resolve(manifest, request.SmokeTest.Values);
@@ -213,7 +231,8 @@ public sealed class VersionUploadPipeline(
                 blobs,
                 monitoring.Configuration is { } configuration
                     ? GameMonitorRegistry.Serialize(configuration)
-                    : null),
+                    : null,
+                adapter),
             cancellationToken);
         return saved;
     }

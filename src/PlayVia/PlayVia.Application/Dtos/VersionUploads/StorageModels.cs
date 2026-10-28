@@ -25,7 +25,9 @@ public sealed record HashedPackageFile(
 
 public sealed record DefinitionTarget(
     Guid? ServerDefinitionId,
-    long ExistingLogicalBytes);
+    long ExistingLogicalBytes,
+    // External catalog identity of the definition's game ("provider:id").
+    string? GameKey = null);
 
 public sealed record SaveVersionCommand(
     Guid OwnerUserId,
@@ -40,7 +42,8 @@ public sealed record SaveVersionCommand(
     int ManifestSchemaVersion,
     IReadOnlyList<HashedPackageFile> Files,
     IReadOnlyDictionary<string, BlobInfo> Blobs,
-    string? MonitoringConfigurationJson = null);
+    string? MonitoringConfigurationJson = null,
+    Adapters.VerifiedAdapterConfiguration? Adapter = null);
 
 public sealed record SavedVersion(
     Guid ServerDefinitionId,

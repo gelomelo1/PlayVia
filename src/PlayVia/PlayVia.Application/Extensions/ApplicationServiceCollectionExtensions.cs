@@ -4,6 +4,8 @@ using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Interfaces;
 using PlayVia.Application.Services;
+using PlayVia.Application.Services.Adapters;
+using PlayVia.Application.Services.Adapters.Minecraft;
 
 namespace PlayVia.Application.Extensions;
 
@@ -30,7 +32,19 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IPackageRenderer, PackageRenderer>();
         services.AddScoped<ISmokeTestRunner, SmokeTestRunner>();
         services.TryAddSingleton<IGameMonitorRegistry, GameMonitorRegistry>();
+        services.AddGameAdapters();
+        services.AddScoped<AdapterConfigurationValidator>();
         services.AddScoped<IVersionUploadPipeline, VersionUploadPipeline>();
+        return services;
+    }
+
+    // Code implementations of the registered adapters. Idempotent, because both
+    // the upload pipeline and the server lifecycle need them.
+    public static IServiceCollection AddGameAdapters(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameAdapter, MinecraftAdapter>());
+        services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
         return services;
     }
 
@@ -41,11 +55,21 @@ public static class ApplicationServiceCollectionExtensions
     // shared manifest and rendering stages.
     public static IServiceCollection AddServerLifecycle(
         this IServiceCollection services,
-        ServerLifecycleOptions options)
+        ServerLifecycleOptions options,
+        ServerContentLimits? contentLimits = null)
     {
         options.Validate();
+        contentLimits ??= new ServerContentLimits();
+        contentLimits.Validate();
 
         services.AddSingleton(options);
+        services.AddSingleton(contentLimits);
+        services.AddGameAdapters();
+        services.AddSingleton<ServerCapabilityEvaluator>();
+        services.AddSingleton<ServerMetricsCache>();
+        services.AddScoped<IServerManagementService, ServerManagementService>();
+        services.AddScoped<IServerContentService, ServerContentService>();
+        services.AddScoped<IPlayerHistoryJob, PlayerHistoryJob>();
         services.TryAddSingleton<IGameMonitorRegistry, GameMonitorRegistry>();
         services.AddSingleton<ServerConfigurationResolver>();
         services.AddSingleton<IDeploymentStrategy, TestDeploymentStrategy>();

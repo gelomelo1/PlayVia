@@ -25,6 +25,12 @@ public interface IServerLifecycleService
         ServerOperationType type,
         string? idempotencyKey,
         CancellationToken cancellationToken);
+
+    // Accepts an operation whose payload the caller already validated against
+    // the server's capabilities (shutdown modes, configuration, content).
+    Task<ServerOperationAcceptedDto> AcceptAsync(
+        ServerOperationCommand command,
+        CancellationToken cancellationToken);
 }
 
 // Executes one persisted operation. Claiming is atomic, so repeated execution

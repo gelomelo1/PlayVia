@@ -266,6 +266,75 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FailedRecreationNeverRemovesTheDeploymentOrItsVolumes()
+    {
+        processes.UpExit = new ProcessResult(1, "", "image not found", false);
+
+        await Assert.ThrowsAsync<ContainerRuntimeException>(() => CreateRuntime().RecreateAsync(Request(), default));
+
+        var up = processes.Commands.Single(command => command.Arguments.Contains("up"));
+        Assert.Contains("--force-recreate", up.Arguments);
+        Assert.Contains("--no-start", up.Arguments);
+        Assert.DoesNotContain(processes.Commands, command => command.Arguments.Contains("down"));
+    }
+
+    [Fact]
+    public async Task ContainerCommandsUseFixedArgumentsForTheirProjectAndService()
+    {
+        var runtime = CreateRuntime();
+        var deployment = await runtime.StartAsync(Request(), default);
+        processes.Handler = command => command.Arguments.Contains("ps") && command.Arguments.Contains("--quiet")
+            ? new ProcessResult(0, "0123456789abcdef\n", "", false)
+            : command.Arguments.Contains("volume")
+                ? new ProcessResult(0, $"{deployment.ProjectName}_data\nnot a volume!\n", "", false)
+                : null;
+
+        await runtime.ExecAsync(deployment, "game", ["rcon-cli", "--", "say hi; rm -rf /"], TimeSpan.FromSeconds(5), default);
+        var exec = processes.Commands.Last().Arguments;
+        Assert.Equal(["exec", "-T", "game", "rcon-cli", "--", "say hi; rm -rf /"], exec.SkipWhile(argument => argument != "exec"));
+
+        await runtime.RunUtilityAsync(deployment, "game", ["mkdir", "-p", "--", "/data/mods"], TimeSpan.FromSeconds(5), default);
+        Assert.Equal(
+            ["run", "--rm", "--no-deps", "-T", "--pull", "never", "--entrypoint", "mkdir", "game", "-p", "--", "/data/mods"],
+            processes.Commands.Last().Arguments.SkipWhile(argument => argument != "run"));
+
+        await using (var file = await workspace.CreateAsync("mod.jar", default))
+        {
+            await file.WriteAsync(new byte[] { 1 });
+        }
+
+        await runtime.CopyToServiceAsync(deployment, "game", workspace, "mod.jar", "/data/unloaded_mods/mod.jar", default);
+        var copy = processes.Commands.Last().Arguments;
+        Assert.Equal("cp", copy[0]);
+        Assert.EndsWith("/content/mod.jar", copy[1]);
+        Assert.Equal("0123456789abcdef:/data/unloaded_mods/mod.jar", copy[2]);
+
+        Assert.Equal([$"{deployment.ProjectName}_data"], await runtime.ListVolumesAsync(deployment, default));
+        Assert.Contains($"label=com.docker.compose.project={deployment.ProjectName}", processes.Commands.Last().Arguments);
+
+        await runtime.KillAsync(deployment, default);
+        Assert.Equal("kill", processes.Commands.Last().Arguments[^1]);
+        await runtime.StopAsync(deployment, TimeSpan.FromSeconds(90), default);
+        Assert.Equal(["stop", "--timeout", "90"], processes.Commands.Last().Arguments.TakeLast(3));
+    }
+
+    [Theory]
+    [InlineData("game", "../etc/passwd", "/data/x")]
+    [InlineData("game", "mod.jar", "/data/../etc")]
+    [InlineData("game", "mod.jar", "relative/path")]
+    [InlineData("game;rm", "mod.jar", "/data/x")]
+    public async Task CopyRejectsPathsOutsideTheWorkspaceOrTheContainerLayout(string service, string source, string target)
+    {
+        var runtime = CreateRuntime();
+        var deployment = await runtime.StartAsync(Request(), default);
+        var before = processes.Commands.Count;
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => runtime.CopyToServiceAsync(deployment, service, workspace, source, target, default));
+        Assert.Equal(before, processes.Commands.Count);
+    }
+
+    [Fact]
     public async Task RemoveOnlyTouchesTheProjectAndNeverPrunesGlobalResources()
     {
         var runtime = CreateRuntime();

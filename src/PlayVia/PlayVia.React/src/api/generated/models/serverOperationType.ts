@@ -15,4 +15,6 @@ export const ServerOperationType = {
   restart: 'restart',
   updateConfiguration: 'updateConfiguration',
   delete: 'delete',
+  manageMods: 'manageMods',
+  manageWorlds: 'manageWorlds',
 } as const

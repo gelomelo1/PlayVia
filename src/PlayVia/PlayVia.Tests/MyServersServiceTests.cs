@@ -51,7 +51,7 @@ public sealed class MyServersServiceTests
         Assert.Equal(MonitoringAvailability.Available, runningCard.Monitoring.Container.Availability);
         Assert.True(runningCard.Monitoring.Container.IsRunning);
         Assert.Equal(1.5, runningCard.Monitoring.Container.CpuPercent);
-        Assert.Equal(new ServerActionsDto(false, true, true), runningCard.Actions);
+        Assert.Equal(new ServerActionsDto(false, true, true, true), runningCard.Actions);
         Assert.Null(runningCard.CurrentOperation);
         Assert.Equal("Sample definition", runningCard.Definition.Name);
 
@@ -63,14 +63,14 @@ public sealed class MyServersServiceTests
         Assert.Equal(ServerLifecycleStatus.Stopped, stoppedCard.Status);
         Assert.Null(stoppedCard.UptimeSeconds);
         Assert.Equal(MonitoringAvailability.NotRunning, stoppedCard.Monitoring.Game.Availability);
-        Assert.Equal(new ServerActionsDto(true, false, true), stoppedCard.Actions);
+        Assert.Equal(new ServerActionsDto(true, false, true, false), stoppedCard.Actions);
 
         var creatingCard = overview.Servers.Single(card => card.Id == creating.ServerId);
         Assert.Equal(ServerLifecycleStatus.Creating, creatingCard.Status);
         Assert.NotNull(creatingCard.CurrentOperation);
         Assert.Equal("queued", creatingCard.CurrentOperation!.StageCode);
         Assert.All(creatingCard.CurrentOperation.Steps, step => Assert.Equal(ServerOperationStepState.Pending, step.State));
-        Assert.Equal(new ServerActionsDto(false, false, false), creatingCard.Actions);
+        Assert.Equal(new ServerActionsDto(false, false, false, false), creatingCard.Actions);
         Assert.Null(creatingCard.UptimeSeconds);
 
         // Uptime is recalculated on every request rather than counted by the client.
@@ -99,7 +99,7 @@ public sealed class MyServersServiceTests
         Assert.All(failure.Steps.TakeWhile(step => step.Stage != ServerOperationStage.CreatingContainer),
             step => Assert.Equal(ServerOperationStepState.Completed, step.State));
         // Recovery: deletion only; start is impossible without runtime resources.
-        Assert.Equal(new ServerActionsDto(false, false, true), card.Actions);
+        Assert.Equal(new ServerActionsDto(false, false, true, false), card.Actions);
     }
 
     [Fact]

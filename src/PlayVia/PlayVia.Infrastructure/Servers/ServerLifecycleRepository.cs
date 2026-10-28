@@ -159,15 +159,33 @@ public sealed class ServerLifecycleRepository(
 
             instance.DesiredState = command.Type switch
             {
-                ServerOperationType.Start => ServerDesiredState.Running,
+                ServerOperationType.Start or ServerOperationType.Restart => ServerDesiredState.Running,
                 ServerOperationType.Stop => ServerDesiredState.Stopped,
                 ServerOperationType.Delete => ServerDesiredState.Deleted,
                 _ => instance.DesiredState
             };
             instance.UpdatedByUserId = command.OwnerUserId;
 
+            var payloadJson = command.PayloadJson;
+            if (command.Configuration is { } change)
+            {
+                // The revision is incremented exactly once, together with the
+                // operation that applies it; a stale editor gets a conflict.
+                if (instance.ConfigurationRevision != change.ExpectedRevision)
+                {
+                    throw Conflict("configuration_changed");
+                }
+
+                instance.ConfigurationJson = change.ConfigurationJson;
+                instance.ConfigurationRevision++;
+                payloadJson = (ServerOperationPayload.Parse(payloadJson) with
+                {
+                    ConfigurationRevision = instance.ConfigurationRevision
+                }).Serialize();
+            }
+
             var operation = NewOperation(
-                instance.Id, command.OwnerUserId, command.Type, command.IdempotencyKey, "{}");
+                instance.Id, command.OwnerUserId, command.Type, command.IdempotencyKey, payloadJson);
             database.ServerOperations.Add(operation);
             await database.SaveChangesAsync(cancellationToken);
             return Accepted(operation);
@@ -207,6 +225,13 @@ public sealed class ServerLifecycleRepository(
                     return new ClaimResult(ClaimOutcome.AlreadyRunning, null);
                 case not ServerOperationStatus.Pending:
                     return new ClaimResult(ClaimOutcome.Finished, null);
+            }
+
+            if (operation.CancellationRequestedAt is not null)
+            {
+                MarkCancelled(operation, now);
+                await database.SaveChangesAsync(cancellationToken);
+                return new ClaimResult(ClaimOutcome.Finished, null);
             }
 
             // The row version makes this a compare-and-swap: of two concurrent
@@ -253,7 +278,14 @@ public sealed class ServerLifecycleRepository(
                 operation.ServerInstance.ServerDefinitionVersionId,
                 operation.ServerInstance.ServerDefinitionVersion.UserManifestJson,
                 operation.ServerInstance.ServerDefinitionVersion.ResolvedManifestJson,
-                operation.ServerInstance.ServerDefinitionVersion.MonitoringConfigurationJson
+                operation.ServerInstance.ServerDefinitionVersion.MonitoringConfigurationJson,
+                operation.PayloadJson,
+                operation.ServerInstance.ConfigurationRevision,
+                operation.ServerInstance.ServerDefinitionVersion.AdapterConfigurationJson,
+                VerifiedFeatures = operation.ServerInstance.ServerDefinitionVersion.Features
+                    .Where(feature => feature.Verification == FeatureVerification.Verified)
+                    .Select(feature => feature.AdapterFeature.Key)
+                    .ToList()
             })
             .FirstOrDefaultAsync(cancellationToken);
         if (row is null)
@@ -261,7 +293,7 @@ public sealed class ServerLifecycleRepository(
             return null;
         }
 
-        IReadOnlyList<ServerPackageFile> files = row.Type == ServerOperationType.Create
+        IReadOnlyList<ServerPackageFile> files = row.Type is ServerOperationType.Create or ServerOperationType.UpdateConfiguration
             ? await database.ServerDefinitionVersionFiles
                 .AsNoTracking()
                 .Where(file => file.ServerDefinitionVersionId == row.ServerDefinitionVersionId)
@@ -290,7 +322,77 @@ public sealed class ServerLifecycleRepository(
             row.UserManifestJson,
             row.ResolvedManifestJson,
             row.MonitoringConfigurationJson,
-            files);
+            files,
+            row.PayloadJson,
+            row.ConfigurationRevision,
+            row.AdapterConfigurationJson,
+            row.VerifiedFeatures);
+    }
+
+    public async Task<bool> IsCancellationRequestedAsync(Guid operationId, CancellationToken cancellationToken) =>
+        await database.ServerOperations
+            .AsNoTracking()
+            .AnyAsync(operation => operation.Id == operationId && operation.CancellationRequestedAt != null, cancellationToken);
+
+    public async Task RequestCancellationAsync(
+        Guid ownerUserId,
+        Guid serverInstanceId,
+        Guid operationId,
+        CancellationToken cancellationToken)
+    {
+        database.ChangeTracker.Clear();
+        try
+        {
+            var operation = await database.ServerOperations.FirstOrDefaultAsync(
+                    item => item.Id == operationId &&
+                            item.ServerInstanceId == serverInstanceId &&
+                            item.ServerInstance.OwnerUserId == ownerUserId &&
+                            item.ServerInstance.DeletedAt == null,
+                    cancellationToken)
+                ?? throw ServerRequestException.NotFound("Operation");
+
+            var now = DateTimeOffset.UtcNow;
+            switch (operation.Status)
+            {
+                case ServerOperationStatus.Pending:
+                    // Nothing has run yet; the row version stops a racing claim.
+                    operation.CancellationRequestedAt = now;
+                    MarkCancelled(operation, now);
+                    break;
+                case ServerOperationStatus.Running when operation.Stage == ServerOperationStage.WarningPlayers:
+                    // The countdown acknowledges the request before anything irreversible happens.
+                    operation.CancellationRequestedAt ??= now;
+                    break;
+                default:
+                    throw new ServerRequestException(
+                        ServerRequestFailureKind.Conflict,
+                        "operation_not_cancellable",
+                        "This operation can no longer be cancelled.");
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ServerRequestException(
+                ServerRequestFailureKind.Conflict,
+                "operation_not_cancellable",
+                "The operation changed while it was being cancelled. Refresh and try again.",
+                innerException: exception);
+        }
+        finally
+        {
+            database.ChangeTracker.Clear();
+        }
+    }
+
+    private static void MarkCancelled(ServerOperation operation, DateTimeOffset now)
+    {
+        operation.Status = ServerOperationStatus.Cancelled;
+        operation.StatusMessage = "The operation was cancelled before it started.";
+        operation.ErrorCode = "operation_cancelled";
+        operation.ErrorMessage = "The operation was cancelled before it started. Nothing was changed.";
+        operation.CompletedAt = now;
     }
 
     public Task RecordRuntimeAsync(

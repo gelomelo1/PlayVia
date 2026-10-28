@@ -16,7 +16,8 @@ namespace PlayVia.Api.Controllers;
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 public sealed class MyServersController(
     IMyServersService myServersService,
-    IServerLifecycleService lifecycleService) : ControllerBase
+    IServerLifecycleService lifecycleService,
+    IServerManagementService managementService) : ControllerBase
 {
     /// <summary>Returns all server cards, their progress and monitoring, and the aggregates.</summary>
     [HttpGet]
@@ -80,18 +81,29 @@ public sealed class MyServersController(
         CancellationToken cancellationToken) =>
         RequestAsync(serverId, ServerOperationType.Start, request, cancellationToken);
 
-    /// <summary>Stops a running server without deleting it.</summary>
+    /// <summary>
+    /// Stops a running server without deleting it: gracefully (the default,
+    /// optionally after a five-minute in-game countdown) or immediately.
+    /// </summary>
     [HttpPost("{serverId:guid}/stop")]
     [ProducesResponseType(typeof(ServerOperationAcceptedDto), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public Task<ActionResult<ServerOperationAcceptedDto>> StopServer(
+    public async Task<ActionResult<ServerOperationAcceptedDto>> StopServer(
         Guid serverId,
-        ServerOperationRequest? request,
-        CancellationToken cancellationToken) =>
-        RequestAsync(serverId, ServerOperationType.Stop, request, cancellationToken);
+        ServerShutdownRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        return Accepted(await managementService.RequestShutdownAsync(
+            userId, serverId, ServerOperationType.Stop, request ?? new ServerShutdownRequest(), cancellationToken));
+    }
 
     /// <summary>Deletes the server and its runtime resources, including game data.</summary>
     [HttpDelete("{serverId:guid}")]

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Interfaces;
+using PlayVia.Application.Services.Adapters;
 using PlayVia.Domain.Entities;
 using PlayVia.Domain.Enums;
 using PlayVia.Infrastructure.Persistence;
@@ -20,6 +21,8 @@ public static class DevelopmentSampleDataSeeder
 {
     public const string SampleArchiveFileName = "playvia-minecraft-server.zip";
     public const string SampleVersion = "0.1.0-dev";
+    public const string FabricArchiveFileName = "playvia-minecraft-fabric-server.zip";
+    public const string FabricSampleVersion = "0.1.0-dev-fabric";
 
     private static readonly Guid GameId =
         Guid.Parse("0199EF20-0000-7000-8000-000000000002");
@@ -31,6 +34,56 @@ public static class DevelopmentSampleDataSeeder
     // Game monitoring and the readiness port of the sample package's service.
     public const string SampleMonitoringConfiguration =
         """{"game":{"type":"minecraft-slp","service":"minecraft","port":25565}}""";
+
+    // The main Minecraft adapter with only the features each sample runtime can
+    // really support. Vanilla loads no mods; loaded chunks and container
+    // commands have no implementation, so neither sample declares them.
+    public const string SampleAdapterConfiguration =
+        """
+        {
+          "adapter": "minecraft",
+          "service": "minecraft",
+          "runtime": { "distribution": "vanilla", "gameVersion": "latest" },
+          "features": [
+            "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
+            "graceful-shutdown", "game-commands", "managed-configuration", "world-management"
+          ]
+        }
+        """;
+
+    public const string FabricAdapterConfiguration =
+        """
+        {
+          "adapter": "minecraft",
+          "service": "minecraft",
+          "runtime": { "distribution": "fabric", "gameVersion": "1.21.1" },
+          "features": [
+            "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
+            "graceful-shutdown", "game-commands", "managed-configuration", "mod-management", "world-management"
+          ]
+        }
+        """;
+
+    private sealed record Sample(string Version, string ArchiveFileName, string AdapterConfiguration, string ChangeNotes);
+
+    private static readonly Sample[] Samples =
+    [
+        new(SampleVersion, SampleArchiveFileName, SampleAdapterConfiguration, VanillaNotes),
+        new(FabricSampleVersion, FabricArchiveFileName, FabricAdapterConfiguration,
+            "# Fabric sample\n\nMinecraft 1.21.1 with the Fabric loader. Mods can be uploaded, staged and activated.")
+    ];
+
+    private const string VanillaNotes = @"# Favet rapi nam Pergama
+
+                    ## Dextera sequuntur aethere materna
+
+                    ### Dracone parum tamen refelli
+
+                    Lorem markdownum Glaucus poenas iussis astris indoluit funeribus munus? Sive
+                    cognoscenti time concutit ei coniuge facibus prior, et sumat. Deum opus, non
+                    mentita, posset nec morabar fixit. *Secessit Calliope*, Luna dissipat tremat
+                    pater retro **caudas** obest quam. Sic an fugias vate pro: ero subsedit regna
+                    ponti Pelops, saevis mente.";
 
     private const string SampleManifest =
         """
@@ -185,19 +238,45 @@ public static class DevelopmentSampleDataSeeder
             await database.SaveChangesAsync(cancellationToken);
         }
 
+        foreach (var sample in Samples)
+        {
+            await EnsureVersionAsync(services, database, definition.Id, sample, cancellationToken);
+        }
+    }
+
+    private static async Task EnsureVersionAsync(
+        IServiceProvider services,
+        PlayViaDbContext database,
+        Guid definitionId,
+        Sample sample,
+        CancellationToken cancellationToken)
+    {
         var existing = await database.ServerDefinitionVersions
-            .Where(item => item.ServerDefinitionId == DefinitionId && item.Version == SampleVersion)
-            .Select(item => new { item.Id, HasFiles = item.Files.Any(), item.MonitoringConfigurationJson })
+            .Where(item => item.ServerDefinitionId == definitionId && item.Version == sample.Version)
+            .Select(item => new
+            {
+                item.Id,
+                HasFiles = item.Files.Any(),
+                item.MonitoringConfigurationJson,
+                item.AdapterConfigurationJson
+            })
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is { HasFiles: true })
         {
+            var version = await database.ServerDefinitionVersions.SingleAsync(
+                item => item.Id == existing.Id, cancellationToken);
             if (existing.MonitoringConfigurationJson is null)
             {
                 // Development data seeded before monitoring existed.
-                var version = await database.ServerDefinitionVersions.SingleAsync(
-                    item => item.Id == existing.Id, cancellationToken);
                 version.MonitoringConfigurationJson = SampleMonitoringConfiguration;
                 await database.SaveChangesAsync(cancellationToken);
+            }
+
+            if (existing.AdapterConfigurationJson is null)
+            {
+                // Development data seeded before the adapter registry existed is
+                // verified with the same validator as an upload, never assumed.
+                await VerifyExistingVersionAsync(services, database, version, sample, cancellationToken);
             }
 
             return;
@@ -213,17 +292,68 @@ public static class DevelopmentSampleDataSeeder
             await database.SaveChangesAsync(cancellationToken);
         }
 
-        await UploadSampleVersionAsync(services, definition.Id, cancellationToken);
+        await UploadSampleVersionAsync(services, definitionId, sample, cancellationToken);
+    }
+
+    private static async Task VerifyExistingVersionAsync(
+        IServiceProvider services,
+        PlayViaDbContext database,
+        ServerDefinitionVersion version,
+        Sample sample,
+        CancellationToken cancellationToken)
+    {
+        var compose = await database.ServerDefinitionVersionFiles
+            .Where(file => file.ServerDefinitionVersionId == version.Id && file.Path == PackageConventions.ComposeFileName)
+            .Select(file => file.Artifact.StorageKey)
+            .SingleAsync(cancellationToken);
+        string composeSource;
+        await using (var stream = await services.GetRequiredService<IArtifactBlobStore>().OpenReadAsync(compose, cancellationToken))
+        using (var reader = new StreamReader(stream))
+        {
+            composeSource = await reader.ReadToEndAsync(cancellationToken);
+        }
+
+        var monitoring = services.GetRequiredService<IGameMonitorRegistry>().Parse(version.MonitoringConfigurationJson);
+        var (verified, issues) = await services.GetRequiredService<AdapterConfigurationValidator>().ValidateAsync(
+            sample.AdapterConfiguration,
+            $"{ExternalProvider}:{ExternalGameId}",
+            composeSource,
+            monitoring.Configuration,
+            cancellationToken);
+        if (verified is null)
+        {
+            throw new InvalidOperationException(
+                $"The development sample version '{sample.Version}' failed feature verification: " +
+                string.Join(" ", issues.Select(issue => issue.Message)));
+        }
+
+        version.GameAdapterId = verified.AdapterId;
+        version.AdapterConfigurationJson = verified.NormalizedConfigurationJson;
+        version.FeaturesVerifiedAt = DateTimeOffset.UtcNow;
+        foreach (var feature in verified.Features)
+        {
+            database.ServerDefinitionVersionFeatures.Add(new ServerDefinitionVersionFeature
+            {
+                ServerDefinitionVersionId = version.Id,
+                AdapterFeatureId = feature.FeatureId,
+                Verification = feature.Verification,
+                Reason = feature.Reason
+            });
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task UploadSampleVersionAsync(
         IServiceProvider services,
         Guid definitionId,
+        Sample sample,
         CancellationToken cancellationToken)
     {
         var pipeline = services.GetRequiredService<IVersionUploadPipeline>();
         var archivePath = LocateSampleArchive(
-            services.GetRequiredService<IOptions<LocalStorageOptions>>().Value);
+            services.GetRequiredService<IOptions<LocalStorageOptions>>().Value,
+            sample.ArchiveFileName);
 
         // The seeder opens the archive and owns the stream; the pipeline only reads it.
         await using var archive = new FileStream(
@@ -239,21 +369,12 @@ public static class DevelopmentSampleDataSeeder
             {
                 OwnerUserId = PlatformUserProvisioner.UserId,
                 ServerDefinitionId = definitionId,
-                Version = SampleVersion,
-                ChangeNotes = @"# Favet rapi nam Pergama
-
-                    ## Dextera sequuntur aethere materna
-
-                    ### Dracone parum tamen refelli
-
-                    Lorem markdownum Glaucus poenas iussis astris indoluit funeribus munus? Sive
-                    cognoscenti time concutit ei coniuge facibus prior, et sumat. Deum opus, non
-                    mentita, posset nec morabar fixit. *Secessit Calliope*, Luna dissipat tremat
-                    pater retro **caudas** obest quam. Sic an fugias vate pro: ero subsedit regna
-                    ponti Pelops, saevis mente.",
+                Version = sample.Version,
+                ChangeNotes = sample.ChangeNotes,
                 PublishOnSuccess = true,
                 UserManifestJson = SampleManifest,
                 MonitoringConfigurationJson = SampleMonitoringConfiguration,
+                AdapterConfigurationJson = sample.AdapterConfiguration,
                 Archive = archive,
                 SmokeTest = new SmokeTestConfiguration(
                     new Dictionary<string, JsonElement>
@@ -275,14 +396,14 @@ public static class DevelopmentSampleDataSeeder
         }
     }
 
-    private static string LocateSampleArchive(LocalStorageOptions options)
+    private static string LocateSampleArchive(LocalStorageOptions options, string fileName)
     {
         var searched = new List<string>();
 
         if (!string.IsNullOrWhiteSpace(options.UploadSourceDirectory) &&
             Directory.Exists(options.UploadSourceDirectory))
         {
-            var configured = Path.Combine(options.UploadSourceDirectory, SampleArchiveFileName);
+            var configured = Path.Combine(options.UploadSourceDirectory, fileName);
             if (File.Exists(configured))
             {
                 return configured;
@@ -291,7 +412,7 @@ public static class DevelopmentSampleDataSeeder
             searched.Add(configured);
         }
 
-        var bundled = Path.Combine(AppContext.BaseDirectory, "Assets", SampleArchiveFileName);
+        var bundled = Path.Combine(AppContext.BaseDirectory, "Assets", fileName);
         if (File.Exists(bundled))
         {
             return bundled;
@@ -299,7 +420,7 @@ public static class DevelopmentSampleDataSeeder
 
         searched.Add(bundled);
         throw new InvalidOperationException(
-            $"The development sample package '{SampleArchiveFileName}' was not found. Looked in: " +
+            $"The development sample package '{fileName}' was not found. Looked in: " +
             string.Join(", ", searched) +
             ". Place the ZIP in the directory configured as Storage__UploadSourceDirectory, or build the API " +
             "so the repository fixture (PlayVia.Infrastructure/Assets) is copied to the output directory.");

@@ -40,10 +40,49 @@ public static class ServerOperationStages
             ]
         };
 
-    public static bool IsSupported(ServerOperationType type) => Plans.ContainsKey(type);
+    public static bool IsSupported(ServerOperationType type) =>
+        Plans.ContainsKey(type) || type is ServerOperationType.Restart or ServerOperationType.UpdateConfiguration
+            or ServerOperationType.ManageMods or ServerOperationType.ManageWorlds;
 
-    public static IReadOnlyList<ServerOperationStage> Plan(ServerOperationType type) =>
-        Plans.TryGetValue(type, out var plan) ? plan : [];
+    // The stages an operation runs through; optional steps (countdown, mock
+    // backup) appear only when the accepted payload requests them.
+    public static IReadOnlyList<ServerOperationStage> Plan(ServerOperationType type, ServerOperationPayload? payload = null)
+    {
+        payload ??= new ServerOperationPayload();
+        ServerOperationStage[] warning = payload.WarnPlayers ? [ServerOperationStage.WarningPlayers] : [];
+        ServerOperationStage[] backup = payload.Backup ? [ServerOperationStage.CreatingBackup] : [];
+        return type switch
+        {
+            ServerOperationType.Stop =>
+            [
+                ServerOperationStage.ValidatingRequest, .. warning, ServerOperationStage.StoppingServer,
+                ServerOperationStage.VerifyingRuntime
+            ],
+            ServerOperationType.Restart =>
+            [
+                ServerOperationStage.ValidatingRequest, .. warning, ServerOperationStage.StoppingServer,
+                ServerOperationStage.StartingServer, ServerOperationStage.VerifyingRuntime
+            ],
+            ServerOperationType.UpdateConfiguration =>
+            [
+                ServerOperationStage.ValidatingRequest, .. backup, ServerOperationStage.StoppingServer,
+                ServerOperationStage.PreparingArtifacts, ServerOperationStage.ApplyingConfiguration,
+                ServerOperationStage.CreatingContainer, ServerOperationStage.StartingServer,
+                ServerOperationStage.VerifyingRuntime
+            ],
+            ServerOperationType.ManageMods or ServerOperationType.ManageWorlds when payload.Action == ContentAction.Upload =>
+            [
+                ServerOperationStage.ValidatingRequest, ServerOperationStage.ApplyingFileChanges
+            ],
+            ServerOperationType.ManageMods or ServerOperationType.ManageWorlds =>
+            [
+                ServerOperationStage.ValidatingRequest, .. backup, ServerOperationStage.StoppingServer,
+                ServerOperationStage.ApplyingFileChanges, ServerOperationStage.StartingServer,
+                ServerOperationStage.VerifyingRuntime
+            ],
+            _ => Plans.TryGetValue(type, out var plan) ? plan : []
+        };
+    }
 
     public static string Code(ServerOperationStage stage) => stage switch
     {
@@ -59,6 +98,9 @@ public static class ServerOperationStages
         ServerOperationStage.VerifyingRuntime => "verifying_runtime",
         ServerOperationStage.Completed => "completed",
         ServerOperationStage.Failed => "failed",
+        ServerOperationStage.CreatingBackup => "creating_backup",
+        ServerOperationStage.WarningPlayers => "warning_players",
+        ServerOperationStage.ApplyingFileChanges => "applying_file_changes",
         _ => throw new ArgumentOutOfRangeException(nameof(stage))
     };
 
@@ -73,8 +115,18 @@ public static class ServerOperationStages
         ServerOperationStage.PreparingArtifacts => "Prepare server files",
         ServerOperationStage.ApplyingConfiguration => "Apply configuration",
         ServerOperationStage.CreatingContainer => "Create container",
-        ServerOperationStage.StartingServer => "Start server",
-        ServerOperationStage.StoppingServer => "Stop server",
+        ServerOperationStage.StartingServer => type is ServerOperationType.Create or ServerOperationType.Start or
+            ServerOperationType.Restart
+            ? "Start server"
+            : "Start server again (if it was running)",
+        ServerOperationStage.StoppingServer => type is ServerOperationType.Stop or ServerOperationType.Restart
+            ? "Stop server"
+            : "Stop server (if running)",
+        ServerOperationStage.CreatingBackup => "Record backup (mock)",
+        ServerOperationStage.WarningPlayers => "Warn players (5-minute countdown)",
+        ServerOperationStage.ApplyingFileChanges => type == ServerOperationType.ManageWorlds
+            ? "Change world files"
+            : "Change mod files",
         ServerOperationStage.RemovingResources => "Remove server resources",
         ServerOperationStage.VerifyingRuntime => type switch
         {
@@ -96,6 +148,10 @@ public static class ServerOperationStages
             ServerOperationType.Start => "The start request is queued.",
             ServerOperationType.Stop => "The stop request is queued.",
             ServerOperationType.Delete => "The delete request is queued.",
+            ServerOperationType.Restart => "The restart request is queued.",
+            ServerOperationType.UpdateConfiguration => "The configuration change is queued.",
+            ServerOperationType.ManageMods => "The mod change is queued.",
+            ServerOperationType.ManageWorlds => "The world change is queued.",
             _ => "The operation is queued."
         },
         ServerOperationStage.ValidatingRequest => type == ServerOperationType.Create
@@ -108,6 +164,11 @@ public static class ServerOperationStages
             "Creating the server container. Downloading the game image can take a few minutes.",
         ServerOperationStage.StartingServer => "Starting the server.",
         ServerOperationStage.StoppingServer => "Stopping the server.",
+        ServerOperationStage.CreatingBackup =>
+            "Recording a mock backup. Backups are not implemented yet: no data is copied.",
+        ServerOperationStage.WarningPlayers =>
+            "Warning players in game. The server stops when the countdown ends unless you cancel.",
+        ServerOperationStage.ApplyingFileChanges => "Changing files in the server's persistent storage.",
         ServerOperationStage.RemovingResources => "Removing the server and its data.",
         ServerOperationStage.VerifyingRuntime => type switch
         {
@@ -121,6 +182,10 @@ public static class ServerOperationStages
             ServerOperationType.Start => "The server is running.",
             ServerOperationType.Stop => "The server was stopped.",
             ServerOperationType.Delete => "The server was deleted.",
+            ServerOperationType.Restart => "The server was restarted and is running.",
+            ServerOperationType.UpdateConfiguration => "The configuration was applied to the recreated container.",
+            ServerOperationType.ManageMods => "The mod change was applied.",
+            ServerOperationType.ManageWorlds => "The world change was applied.",
             _ => "The operation completed."
         },
         ServerOperationStage.Failed => "The operation failed.",
@@ -130,9 +195,10 @@ public static class ServerOperationStages
     public static IReadOnlyList<ServerOperationStepDto> Steps(
         ServerOperationType type,
         ServerOperationStatus status,
-        ServerOperationStage stage)
+        ServerOperationStage stage,
+        ServerOperationPayload? payload = null)
     {
-        var plan = Plan(type);
+        var plan = Plan(type, payload);
         var current = stage == ServerOperationStage.Queued ? -1 : IndexOf(plan, stage);
         return plan.Select((item, index) => new ServerOperationStepDto(
             item,

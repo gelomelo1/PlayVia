@@ -152,7 +152,7 @@ public sealed class VersionUploadPipelineTests
         Assert.Equal(
             [
                 VersionUploadStage.ValidatingRequest, VersionUploadStage.ValidatingManifest,
-                VersionUploadStage.InspectingArchive, VersionUploadStage.ValidatingTokens,
+                VersionUploadStage.InspectingArchive, VersionUploadStage.ValidatingTokens, VersionUploadStage.ValidatingFeatures,
                 VersionUploadStage.PreparingSmokeTest, VersionUploadStage.StartingTestDeployment,
                 VersionUploadStage.CheckingReadiness, VersionUploadStage.ProcessingArtifacts,
                 VersionUploadStage.SavingVersion, VersionUploadStage.Completed

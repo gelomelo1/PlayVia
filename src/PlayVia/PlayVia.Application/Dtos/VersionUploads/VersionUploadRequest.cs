@@ -29,6 +29,10 @@ public sealed record VersionUploadRequest
     // validated with the request and frozen with the version.
     public string? MonitoringConfigurationJson { get; init; }
 
+    // Optional adapter selection, runtime metadata and declared features (see
+    // AdapterConfigurationValidator). Declared features must pass verification.
+    public string? AdapterConfigurationJson { get; init; }
+
     public required Stream Archive { get; init; }
     public required SmokeTestConfiguration SmokeTest { get; init; }
 }

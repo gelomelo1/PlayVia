@@ -9,6 +9,7 @@ using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Extensions;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Entities;
+using PlayVia.Infrastructure.Adapters;
 using PlayVia.Infrastructure.Archives;
 using PlayVia.Infrastructure.Authentication;
 using PlayVia.Infrastructure.Containers;
@@ -108,6 +109,8 @@ public static class DependencyInjection
         // Game monitor adapters: monitoring configuration is validated at upload.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameMonitor, MinecraftServerListPingMonitor>());
         services.AddScoped<IVersionUploadRepository, VersionUploadRepository>();
+        services.AddScoped<IAdapterRegistryRepository, AdapterRegistryRepository>();
+        services.AddSingleton<IComposeServiceReader, ComposeServiceReader>();
         services.AddScoped<DatabaseUploadProgressReporter>();
         services.AddScoped<IUploadProgressReporter>(provider =>
             provider.GetRequiredService<DatabaseUploadProgressReporter>());
@@ -125,13 +128,18 @@ public static class DependencyInjection
     {
         services.AddServerLifecycle(
             configuration.GetSection(ServerLifecycleOptions.SectionName).Get<ServerLifecycleOptions>()
-            ?? new ServerLifecycleOptions());
+            ?? new ServerLifecycleOptions(),
+            configuration.GetSection(ServerContentLimits.SectionName).Get<ServerContentLimits>()
+            ?? new ServerContentLimits());
 
         services.AddSingleton<IServerWorkspaceStore, LocalServerWorkspaceStore>();
         services.AddScoped<IServerLifecycleRepository, ServerLifecycleRepository>();
         services.AddScoped<IMyServersRepository, MyServersRepository>();
         services.AddScoped<IServerDraftRepository, ServerDraftRepository>();
         services.AddScoped<IServerOperationProgressReporter, DatabaseServerOperationProgressReporter>();
+        services.AddScoped<IServerManagementRepository, ServerManagementRepository>();
+        services.AddSingleton<IServerBackupService, MockServerBackupService>();
+        services.AddSingleton<IServerUploadStore, LocalServerUploadStore>();
         services.AddScoped<ServerOperationJob>();
         return services;
     }

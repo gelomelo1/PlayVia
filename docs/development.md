@@ -83,12 +83,15 @@ environment files.
 If games are active but IGDB credentials are missing or the provider is
 unavailable, the API returns a gateway error rather than fabricated metadata.
 
-Regenerate the frontend API client while the development API is running:
+Regenerate the frontend API client while the development API is running
+(`npm run generate:api` runs the same `npx orval` command):
 
 ```bash
 cd src/PlayVia/PlayVia.React
-npm run generate:api
+npx orval --config orval.config.ts --formatter prettier
 ```
+
+Generated files under `src/api/generated` are committed and never edited by hand.
 
 ## Local artifact storage and sample data
 
@@ -149,6 +152,17 @@ in `.env.dev` so game monitoring (Minecraft player counts) works. Readiness uses
 the image's health check when it declares one and is unaffected. Players on the
 Docker host connect to the published port shown by `docker ps`.
 
+
+## Server details and management
+
+Open a server from **My Servers → Details** (`/my-servers/<id>`). Live metrics,
+the game console, mods, worlds and configuration changes work for Test hosting
+when the server's definition version verified the feature. The development
+sample definition has two versions: `0.1.0-dev` (Vanilla, latest) and
+`0.1.0-dev-fabric` (Fabric 1.21.1, adds mod management). Seeding verifies their
+features; a sample version created before the registry existed is verified in
+place without uploading it again. Backups are a labelled mock. See
+[adapters-and-server-management.md](adapters-and-server-management.md).
 
 ## Watching and debugging
 

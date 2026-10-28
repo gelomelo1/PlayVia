@@ -37,8 +37,8 @@ public sealed class DevelopmentSampleDataSeederTests
         var blobsAfterFirstRun = host.PublishedBlobs().Count;
         await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
 
-        // The sample went through the real smoke-test stage exactly once.
-        Assert.Equal(["start", "wait", "remove"], host.Runtime.Calls);
+        // Each sample went through the real smoke-test stage exactly once.
+        Assert.Equal(["start", "wait", "remove", "start", "wait", "remove"], host.Runtime.Calls);
         Assert.Equal(blobsAfterFirstRun, host.PublishedBlobs().Count);
 
         var game = await database.Games.SingleAsync(
@@ -52,7 +52,10 @@ public sealed class DevelopmentSampleDataSeederTests
         Assert.Equal(ServerDefinitionVisibility.Public, definition.Visibility);
         Assert.Equal(ServerDefinitionStatus.Published, definition.Status);
 
-        var version = Assert.Single(definition.Versions);
+        Assert.Equal(
+            [DevelopmentSampleDataSeeder.SampleVersion, DevelopmentSampleDataSeeder.FabricSampleVersion],
+            definition.Versions.Select(item => item.Version).Order());
+        var version = definition.Versions.Single(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         Assert.Equal(ServerDefinitionVersionStatus.Published, version.Status);
         Assert.NotNull(version.PublishedAt);
         Assert.Contains("\"id\":\"max-players\"", version.ResolvedManifestJson);
@@ -78,13 +81,75 @@ public sealed class DevelopmentSampleDataSeederTests
             .ToListAsync();
         var file = Assert.Single(files);
         Assert.Equal("docker-compose.yml", file.Path);
-        Assert.Single(host.PublishedBlobs());
-        Assert.Single(await database.Artifacts.ToListAsync());
+        Assert.Equal(2, host.PublishedBlobs().Count);
+        Assert.Equal(2, await database.Artifacts.CountAsync());
 
         var catalog = await new GameCatalogRepository(database)
             .GetActiveGameDetailsByIdAsync(game.Id, CancellationToken.None);
         Assert.NotNull(catalog);
         Assert.Equal(definition.Id, Assert.Single(catalog.ServerDefinitions).Id);
+    }
+
+    [Fact]
+    public async Task SampleVersionsDeclareOnlyFeaturesTheirRuntimeSupportsAndPassVerification()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+        await AddPlatformUserAsync(database);
+
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        var versions = await database.ServerDefinitionVersions
+            .Include(item => item.GameAdapter)
+            .Include(item => item.Features).ThenInclude(item => item.AdapterFeature)
+            .ToListAsync();
+        Assert.All(versions, item =>
+        {
+            Assert.Equal("minecraft", item.GameAdapter!.Key);
+            Assert.NotNull(item.FeaturesVerifiedAt);
+            Assert.All(item.Features, feature => Assert.Equal(FeatureVerification.Verified, feature.Verification));
+            // Features without a real implementation are never declared.
+            Assert.DoesNotContain(item.Features, feature => feature.AdapterFeature.Key is "loaded-chunks" or "container-cli");
+        });
+
+        var vanilla = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
+        var fabric = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.FabricSampleVersion);
+        Assert.DoesNotContain(vanilla.Features, feature => feature.AdapterFeature.Key == "mod-management");
+        Assert.Contains(fabric.Features, feature => feature.AdapterFeature.Key == "mod-management");
+        Assert.Contains("\"distribution\":\"fabric\"", fabric.AdapterConfigurationJson);
+        Assert.Contains("\"gameVersion\":\"1.21.1\"", fabric.AdapterConfigurationJson);
+    }
+
+    [Fact]
+    public async Task VerifiesALegacySampleVersionWithoutUploadingItAgain()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+        await AddPlatformUserAsync(database);
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        // A version seeded before the adapter registry existed.
+        var legacy = await database.ServerDefinitionVersions
+            .Include(item => item.Features)
+            .SingleAsync(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
+        database.ServerDefinitionVersionFeatures.RemoveRange(legacy.Features);
+        legacy.GameAdapterId = null;
+        legacy.AdapterConfigurationJson = null;
+        legacy.FeaturesVerifiedAt = null;
+        await database.SaveChangesAsync();
+        host.Runtime.Calls.Clear();
+
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        Assert.Empty(host.Runtime.Calls);
+        database.ChangeTracker.Clear();
+        var verified = await database.ServerDefinitionVersions
+            .Include(item => item.Features)
+            .SingleAsync(item => item.Id == legacy.Id);
+        Assert.NotNull(verified.AdapterConfigurationJson);
+        Assert.Equal(10, verified.Features.Count);
     }
 
     [Fact]
@@ -117,9 +182,9 @@ public sealed class DevelopmentSampleDataSeederTests
 
         await DevelopmentSampleDataSeeder.ResetAsync(scope.ServiceProvider);
 
-        Assert.Single(await database.ServerDefinitionVersions.ToListAsync());
-        Assert.Single(await database.ServerDefinitionVersionFiles.ToListAsync());
-        Assert.Equal(["start", "wait", "remove", "start", "wait", "remove"], host.Runtime.Calls);
+        Assert.Equal(2, await database.ServerDefinitionVersions.CountAsync());
+        Assert.Equal(2, await database.ServerDefinitionVersionFiles.CountAsync());
+        Assert.Equal(12, host.Runtime.Calls.Count);
     }
 
     [Fact]
@@ -130,15 +195,18 @@ public sealed class DevelopmentSampleDataSeederTests
         var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
         await AddPlatformUserAsync(database);
         await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
-        var version = await database.ServerDefinitionVersions.SingleAsync();
-        database.ServerDefinitionVersionFiles.RemoveRange(database.ServerDefinitionVersionFiles);
+        var version = await database.ServerDefinitionVersions.SingleAsync(
+            item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
+        database.ServerDefinitionVersionFiles.RemoveRange(
+            database.ServerDefinitionVersionFiles.Where(item => item.ServerDefinitionVersionId == version.Id));
         await database.SaveChangesAsync();
         var legacyId = version.Id;
 
         await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
 
-        var current = await database.ServerDefinitionVersions.SingleAsync();
+        var current = await database.ServerDefinitionVersions.SingleAsync(
+            item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         Assert.NotEqual(legacyId, current.Id);
-        Assert.Single(await database.ServerDefinitionVersionFiles.ToListAsync());
+        Assert.Equal(2, await database.ServerDefinitionVersionFiles.CountAsync());
     }
 }

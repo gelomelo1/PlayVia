@@ -32,6 +32,25 @@ export const router = createBrowserRouter([
           }),
       },
       {
+        path: '/myservers/:serverId',
+        loader: ({ params }) =>
+          redirect(`/my-servers/${params.serverId ?? ''}`),
+      },
+      {
+        path: '/my-servers/:serverId',
+        lazy: () =>
+          import('./pages/MyServersDetailsPage').then((module) => {
+            const MyServersDetailsPage = module.MyServersDetailsPage
+            return {
+              Component: () => (
+                <RequireAuth>
+                  <MyServersDetailsPage />
+                </RequireAuth>
+              ),
+            }
+          }),
+      },
+      {
         path: '/create',
         lazy: async () => {
           const module = await import('./pages/CreateServerPage')

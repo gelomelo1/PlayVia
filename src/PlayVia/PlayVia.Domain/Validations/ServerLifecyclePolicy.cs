@@ -119,7 +119,14 @@ public static class ServerLifecyclePolicy
             ServerOperationType.Stop when !provisioned => "server_not_provisioned",
             ServerOperationType.Stop when instance.RuntimeState == ServerRuntimeState.Stopped =>
                 "server_already_stopped",
-            ServerOperationType.Start or ServerOperationType.Stop or ServerOperationType.Delete => null,
+            ServerOperationType.Restart when !provisioned => "server_not_provisioned",
+            ServerOperationType.Restart when instance.RuntimeState != ServerRuntimeState.Running =>
+                "server_not_running",
+            ServerOperationType.UpdateConfiguration or ServerOperationType.ManageMods or ServerOperationType.ManageWorlds
+                when !provisioned => "server_not_provisioned",
+            ServerOperationType.Start or ServerOperationType.Stop or ServerOperationType.Delete or
+                ServerOperationType.Restart or ServerOperationType.UpdateConfiguration or
+                ServerOperationType.ManageMods or ServerOperationType.ManageWorlds => null,
             _ => "operation_not_supported"
         };
     }

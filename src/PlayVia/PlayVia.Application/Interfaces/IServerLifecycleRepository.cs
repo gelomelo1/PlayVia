@@ -59,6 +59,18 @@ public interface IServerLifecycleRepository
         DateTimeOffset deletedAt,
         CancellationToken cancellationToken);
 
+    // True once the owner asked to cancel the operation.
+    Task<bool> IsCancellationRequestedAsync(Guid operationId, CancellationToken cancellationToken);
+
+    // Cancels a pending operation immediately, or flags a running one whose
+    // executor can still stop safely (a shutdown countdown). Throws
+    // ServerRequestException when the operation is missing or not cancellable.
+    Task RequestCancellationAsync(
+        Guid ownerUserId,
+        Guid serverInstanceId,
+        Guid operationId,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<Guid>> GetPendingOperationIdsAsync(
         DateTimeOffset createdBefore,
         CancellationToken cancellationToken);

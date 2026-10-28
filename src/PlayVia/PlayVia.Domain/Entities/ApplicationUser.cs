@@ -47,6 +47,14 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public ICollection<ServerDraft> CreatedServerDrafts { get; set; } = [];
     public ICollection<ServerDraft> ModifiedServerDrafts { get; set; } = [];
     public ICollection<ServerDraft> OwnedServerDrafts { get; set; } = [];
+    public ICollection<GameAdapter> CreatedGameAdapters { get; set; } = [];
+    public ICollection<GameAdapter> ModifiedGameAdapters { get; set; } = [];
+    public ICollection<AdapterFeature> CreatedAdapterFeatures { get; set; } = [];
+    public ICollection<AdapterFeature> ModifiedAdapterFeatures { get; set; } = [];
+    public ICollection<ServerDefinitionVersionFeature> CreatedServerDefinitionVersionFeatures { get; set; } = [];
+    public ICollection<ServerDefinitionVersionFeature> ModifiedServerDefinitionVersionFeatures { get; set; } = [];
+    public ICollection<ServerBackup> CreatedServerBackups { get; set; } = [];
+    public ICollection<ServerBackup> ModifiedServerBackups { get; set; } = [];
     public ICollection<ServerDefinition> OwnedServerDefinitions { get; set; } = [];
     public ICollection<DeploymentTarget> OwnedDeploymentTargets { get; set; } = [];
     public ICollection<ServerInstance> OwnedServerInstances { get; set; } = [];

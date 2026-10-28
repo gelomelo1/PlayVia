@@ -42,7 +42,7 @@ public sealed class ComposeSecurityPolicyTests
             "deploy": { "replicas": 5 },
             "labels": { "keep": "me" }
             """),
-            """ "volumes": { "data": { "name": "uploaded_data" } } """);
+            """ "volumes": { "data": { "name": "playvia-validation-abc_data" } } """);
 
         Assert.True(result.IsValid, string.Join("; ", result.Issues.Select(issue => issue.Message)));
         var root = result.Hardened!;
@@ -61,6 +61,17 @@ public sealed class ComposeSecurityPolicyTests
         Assert.Equal("abc", game["labels"]!["com.playvia.operation"]!.GetValue<string>());
         Assert.Equal("validation", game["labels"]!["com.playvia.purpose"]!.GetValue<string>());
         Assert.Equal("TRUE", game["environment"]!["EULA"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void RejectsFixedVolumeNamesSoEachServerKeepsItsOwnStorage()
+    {
+        var result = Apply(
+            Service(""" "volumes": [ { "type": "volume", "source": "data", "target": "/data" } ] """),
+            """ "volumes": { "data": { "name": "shared_world" } } """);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Issues, issue => issue.Message.Contains("fixed name"));
     }
 
     [Fact]

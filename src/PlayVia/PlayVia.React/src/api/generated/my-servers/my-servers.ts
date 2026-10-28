@@ -28,6 +28,7 @@ import type {
   ServerCardDto,
   ServerOperationAcceptedDto,
   ServerOperationRequest,
+  ServerShutdownRequest,
 } from '../models'
 
 import { customInstance } from '../../axios-client'
@@ -626,7 +627,7 @@ export const usePostApiMyServersServerIdStart = <
 }
 export const postApiMyServersServerIdStop = (
   serverId: string,
-  nullServerOperationRequest?: null | ServerOperationRequest,
+  nullServerShutdownRequest?: null | ServerShutdownRequest,
   options?: SecondParameter<typeof customInstance>,
   signal?: AbortSignal,
 ) => {
@@ -635,7 +636,7 @@ export const postApiMyServersServerIdStop = (
       url: `/api/my-servers/${serverId}/stop`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      data: nullServerOperationRequest,
+      data: nullServerShutdownRequest,
       signal,
     },
     options,
@@ -687,11 +688,11 @@ export type PostApiMyServersServerIdStopMutationResult = NonNullable<
   Awaited<ReturnType<typeof postApiMyServersServerIdStop>>
 >
 export type PostApiMyServersServerIdStopMutationBody =
-  null | ServerOperationRequest | undefined
+  null | ServerShutdownRequest | undefined
 export type PostApiMyServersServerIdStopMutationError = ProblemDetails
 export type PostApiMyServersServerIdStopMutationVariables = {
   serverId: string
-  data?: null | ServerOperationRequest
+  data?: null | ServerShutdownRequest
 }
 
 export const usePostApiMyServersServerIdStop = <

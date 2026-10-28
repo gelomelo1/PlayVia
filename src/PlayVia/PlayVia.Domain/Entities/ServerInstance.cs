@@ -38,4 +38,6 @@ public sealed class ServerInstance : Entity, IOwnedEntity, ISoftDeletable
 
     public DeploymentTarget DeploymentTarget { get; set; } = null!;
     public ICollection<ServerOperation> Operations { get; set; } = [];
+    public ICollection<ServerMetricSample> MetricSamples { get; set; } = [];
+    public ICollection<ServerBackup> Backups { get; set; } = [];
 }

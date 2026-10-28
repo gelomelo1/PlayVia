@@ -62,6 +62,8 @@ public sealed class MyServersRepository(PlayViaDbContext database) : IMyServersR
                         operation.CreatedAt,
                         operation.StartedAt,
                         operation.UpdatedAt,
-                        operation.CompletedAt))
+                        operation.CompletedAt,
+                        operation.PayloadJson,
+                        operation.CancellationRequestedAt))
                     .FirstOrDefault()));
 }

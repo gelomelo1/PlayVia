@@ -47,6 +47,17 @@ public sealed class PlayViaDbContext(
 
     public DbSet<Secret> Secrets => Set<Secret>();
 
+    public DbSet<GameAdapter> GameAdapters => Set<GameAdapter>();
+
+    public DbSet<AdapterFeature> AdapterFeatures => Set<AdapterFeature>();
+
+    public DbSet<ServerDefinitionVersionFeature> ServerDefinitionVersionFeatures
+        => Set<ServerDefinitionVersionFeature>();
+
+    public DbSet<ServerMetricSample> ServerMetricSamples => Set<ServerMetricSample>();
+
+    public DbSet<ServerBackup> ServerBackups => Set<ServerBackup>();
+
     public DbSet<PendingRegistration> PendingRegistrations => Set<PendingRegistration>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

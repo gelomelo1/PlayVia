@@ -144,6 +144,10 @@ Billing is still deferred. Game servers can be created, started, stopped and
 deleted with the development-only **Test** hosting mode (Docker on the API
 machine) and followed on **My Servers**; see
 [business-logic.md](docs/business-logic.md) and
-[development.md](docs/development.md#test-hosting-and-my-servers). Authentication with
+[development.md](docs/development.md#test-hosting-and-my-servers). The server details page
+(`/my-servers/<id>`), the adapter and feature registry, Minecraft metrics, mod and
+world management, restart/stop modes and configuration changes are described in
+[adapters-and-server-management.md](docs/adapters-and-server-management.md).
+Authentication with
 email confirmation is now available; see [authentication.md](docs/authentication.md)
 for its endpoints and SMTP configuration.

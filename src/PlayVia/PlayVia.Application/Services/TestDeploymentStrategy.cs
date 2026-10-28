@@ -36,12 +36,99 @@ public sealed class TestDeploymentStrategy(
         ? null
         : "Test hosting is not enabled on this PlayVia installation.";
 
+    public string? RuntimeAccessUnavailableReason => UnavailableReason;
+
     public async Task<ServerDeploymentHandle> CreateAsync(
         ServerDeploymentContext context,
         Func<ServerOperationStage, CancellationToken, Task> onStage,
         CancellationToken cancellationToken)
     {
         await onStage(ServerOperationStage.PreparingArtifacts, cancellationToken);
+        var (source, files, scans) = await PrepareSourceAsync(context, cancellationToken);
+        await using (source)
+        {
+            await onStage(ServerOperationStage.ApplyingConfiguration, cancellationToken);
+            var target = await serverWorkspaces.CreateAsync(context.ServerInstanceId, cancellationToken);
+            await using (target)
+            {
+                await RenderAsync(context, source, target, files, scans, cancellationToken);
+
+                await onStage(ServerOperationStage.CreatingContainer, cancellationToken);
+                var deployment = await RunAsync(
+                    context.ServerInstanceId,
+                    DeploymentFailureKind.CreateFailed,
+                    () => runtime.CreateAsync(Request(context.ServerInstanceId, target, context.Readiness), cancellationToken));
+                var volumes = await RunAsync(
+                    context.ServerInstanceId,
+                    DeploymentFailureKind.CreateFailed,
+                    () => runtime.ListVolumesAsync(deployment, cancellationToken));
+                return Handle(deployment, volumes);
+            }
+        }
+    }
+
+    // The configuration is rendered into a disposable copy first, so invalid
+    // values never replace the server's files. Recreation reuses the instance's
+    // deployment name, so Compose reattaches its named volumes; the volume set
+    // is compared before and after and a missing volume fails the operation.
+    public async Task<ServerDeploymentHandle> ReconfigureAsync(
+        ServerDeploymentContext context,
+        Func<ServerOperationStage, CancellationToken, Task> onStage,
+        CancellationToken cancellationToken)
+    {
+        var reference = new ServerRuntimeReference(context.ServerInstanceId, HostingMode, null, context.Readiness);
+        var existing = await AttachAsync(reference, createIfMissing: false, cancellationToken);
+        var before = await RunAsync(
+            context.ServerInstanceId,
+            DeploymentFailureKind.RuntimeUnavailable,
+            () => runtime.ListVolumesAsync(existing, cancellationToken));
+
+        await onStage(ServerOperationStage.PreparingArtifacts, cancellationToken);
+        var (source, files, scans) = await PrepareSourceAsync(context, cancellationToken);
+        await using (source)
+        {
+            await onStage(ServerOperationStage.ApplyingConfiguration, cancellationToken);
+            await using (var check = await workspaces.CreateAsync(
+                             context.OperationId, PackageConventions.RenderedPurpose, cancellationToken))
+            {
+                await RenderAsync(context, source, check, files, scans, cancellationToken);
+            }
+
+            var target = await serverWorkspaces.CreateAsync(context.ServerInstanceId, cancellationToken);
+            await using (target)
+            {
+                await RenderAsync(context, source, target, files, scans, cancellationToken);
+
+                await onStage(ServerOperationStage.CreatingContainer, cancellationToken);
+                var deployment = await RunAsync(
+                    context.ServerInstanceId,
+                    DeploymentFailureKind.CreateFailed,
+                    () => runtime.RecreateAsync(Request(context.ServerInstanceId, target, context.Readiness), cancellationToken));
+                var after = await RunAsync(
+                    context.ServerInstanceId,
+                    DeploymentFailureKind.RuntimeUnavailable,
+                    () => runtime.ListVolumesAsync(deployment, cancellationToken));
+                if (before.Except(after, StringComparer.Ordinal).Any())
+                {
+                    logger.LogError(
+                        "Server {ServerId} lost volumes on recreation: before {Before}, after {After}.",
+                        context.ServerInstanceId,
+                        before,
+                        after);
+                    throw new DeploymentException(
+                        DeploymentFailureKind.StorageMismatch,
+                        "The recreated server is not attached to all of its previous storage. Its data was not deleted; contact support before starting it.");
+                }
+
+                return Handle(deployment, after);
+            }
+        }
+    }
+
+    private async Task<(IWorkspaceDirectory Source, List<PackageFile> Files, List<PackageFileScan> Scans)> PrepareSourceAsync(
+        ServerDeploymentContext context,
+        CancellationToken cancellationToken)
+    {
         if (context.Files.Count == 0)
         {
             throw new DeploymentException(
@@ -49,64 +136,75 @@ public sealed class TestDeploymentStrategy(
                 "This server definition version has no package files. Choose another version.");
         }
 
-        await using var source = await workspaces.CreateAsync(
+        var source = await workspaces.CreateAsync(
             context.OperationId, PackageConventions.SourcePurpose, cancellationToken);
-        var files = new List<PackageFile>(context.Files.Count);
-        var scans = new List<PackageFileScan>(context.Files.Count);
-        foreach (var file in context.Files)
+        try
         {
-            var content = await ReadVerifiedAsync(context, file, cancellationToken);
-            await using (var output = await source.CreateAsync(file.Path, cancellationToken))
+            var files = new List<PackageFile>(context.Files.Count);
+            var scans = new List<PackageFileScan>(context.Files.Count);
+            foreach (var file in context.Files)
             {
-                await output.WriteAsync(content, cancellationToken);
+                var content = await ReadVerifiedAsync(context, file, cancellationToken);
+                await using (var output = await source.CreateAsync(file.Path, cancellationToken))
+                {
+                    await output.WriteAsync(content, cancellationToken);
+                }
+
+                files.Add(new PackageFile(file.Path, file.SizeBytes));
+                scans.Add(new PackageFileScan(file.Path, scanner.Scan(content)));
             }
 
-            files.Add(new PackageFile(file.Path, file.SizeBytes));
-            scans.Add(new PackageFileScan(file.Path, scanner.Scan(content)));
+            return (source, files, scans);
         }
-
-        await onStage(ServerOperationStage.ApplyingConfiguration, cancellationToken);
-        var target = await serverWorkspaces.CreateAsync(context.ServerInstanceId, cancellationToken);
-        await using (target)
+        catch
         {
-            var rendering = await renderer.RenderAsync(
-                source,
-                target,
-                files,
-                scans,
-                context.ResolvedManifest,
-                context.TokenValues,
-                cancellationToken);
-            if (!rendering.IsValid)
-            {
-                logger.LogWarning(
-                    "Rendering server {ServerId} for operation {OperationId} produced {Count} issues.",
-                    context.ServerInstanceId,
-                    context.OperationId,
-                    rendering.Issues.Count);
-                throw new DeploymentException(
-                    DeploymentFailureKind.InvalidConfiguration,
-                    "The configuration could not be applied to the server files. Contact the server definition's publisher.");
-            }
-
-            await onStage(ServerOperationStage.CreatingContainer, cancellationToken);
-            var deployment = await RunAsync(
-                context.ServerInstanceId,
-                DeploymentFailureKind.CreateFailed,
-                () => runtime.CreateAsync(Request(context.ServerInstanceId, target, context.Readiness), cancellationToken));
-
-            return new ServerDeploymentHandle(
-                deployment.ProjectName,
-                JsonSerializer.Serialize(
-                    new
-                    {
-                        runtime = "container",
-                        deployment = deployment.ProjectName,
-                        createdAt = timeProvider.GetUtcNow()
-                    },
-                    JsonOptions));
+            await source.DisposeAsync();
+            throw;
         }
     }
+
+    private async Task RenderAsync(
+        ServerDeploymentContext context,
+        IWorkspaceDirectory source,
+        IWorkspaceDirectory target,
+        IReadOnlyList<PackageFile> files,
+        IReadOnlyList<PackageFileScan> scans,
+        CancellationToken cancellationToken)
+    {
+        var rendering = await renderer.RenderAsync(
+            source,
+            target,
+            files,
+            scans,
+            context.ResolvedManifest,
+            context.TokenValues,
+            cancellationToken);
+        if (!rendering.IsValid)
+        {
+            logger.LogWarning(
+                "Rendering server {ServerId} for operation {OperationId} produced {Count} issues.",
+                context.ServerInstanceId,
+                context.OperationId,
+                rendering.Issues.Count);
+            throw new DeploymentException(
+                DeploymentFailureKind.InvalidConfiguration,
+                "The configuration could not be applied to the server files. Contact the server definition's publisher.");
+        }
+    }
+
+    private ServerDeploymentHandle Handle(ContainerDeployment deployment, IReadOnlyList<string> volumes) =>
+        new(
+            deployment.ProjectName,
+            JsonSerializer.Serialize(
+                new
+                {
+                    runtime = "container",
+                    deployment = deployment.ProjectName,
+                    // The managed volumes that hold the server's persistent data.
+                    volumes,
+                    createdAt = timeProvider.GetUtcNow()
+                },
+                JsonOptions));
 
     public async Task StartAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
     {
@@ -294,13 +392,86 @@ public sealed class TestDeploymentStrategy(
         }
     }
 
-    public Task SendCommandAsync(
+    public async Task StopAsync(
         ServerRuntimeReference server,
-        string command,
-        CancellationToken cancellationToken) =>
-        throw new DeploymentException(
-            DeploymentFailureKind.Unsupported,
-            "Sending console commands is not supported yet.");
+        ShutdownMode mode,
+        TimeSpan gracePeriod,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.StopFailed,
+            async () =>
+            {
+                if (mode == ShutdownMode.Immediate)
+                {
+                    await runtime.KillAsync(deployment, cancellationToken);
+                }
+                else
+                {
+                    await runtime.StopAsync(deployment, gracePeriod, cancellationToken);
+                }
+
+                return true;
+            });
+    }
+
+    public async Task<ContainerCommandResult> ExecuteAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        return await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => runtime.ExecAsync(deployment, service, arguments, timeout, cancellationToken));
+    }
+
+    // A running service executes the command itself; a stopped one gets a
+    // temporary container with the same volumes.
+    public async Task<ContainerCommandResult> RunUtilityAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        var status = await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.RuntimeUnavailable,
+            () => runtime.InspectAsync(deployment, cancellationToken));
+        var running = status.Services.Any(item => item.Service == service && item.State == "running");
+        return await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => running
+                ? runtime.ExecAsync(deployment, service, arguments, timeout, cancellationToken)
+                : runtime.RunUtilityAsync(deployment, service, arguments, timeout, cancellationToken));
+    }
+
+    public async Task CopyToServiceAsync(
+        ServerRuntimeReference server,
+        string service,
+        IWorkspaceDirectory source,
+        string sourcePath,
+        string containerPath,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            async () =>
+            {
+                await runtime.CopyToServiceAsync(deployment, service, source, sourcePath, containerPath, cancellationToken);
+                return true;
+            });
+    }
 
     private async Task<byte[]> ReadVerifiedAsync(
         ServerDeploymentContext context,
@@ -436,6 +607,7 @@ public sealed class TestDeploymentStrategy(
         DeploymentFailureKind.RemoveFailed =>
             "Some server resources could not be removed. Try deleting the server again.",
         DeploymentFailureKind.NotReady => "The server did not become ready.",
+        DeploymentFailureKind.CommandFailed => "The command could not be run in the server's container.",
         _ => "The container runtime is currently unavailable. Try again in a few minutes."
     };
 

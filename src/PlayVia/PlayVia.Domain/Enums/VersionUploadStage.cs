@@ -15,5 +15,6 @@ public enum VersionUploadStage
     ProcessingArtifacts = 8,
     SavingVersion = 9,
     Completed = 10,
-    Failed = 11
+    Failed = 11,
+    ValidatingFeatures = 12
 }

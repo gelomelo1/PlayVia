@@ -20,12 +20,15 @@ namespace PlayVia.Application.Services;
 // side effects; every runtime observation is persisted as soon as it is made;
 // and a failed Create removes whatever it created, which the deterministic
 // deployment name makes possible even after a crash.
-public sealed class ServerLifecyclePipeline(
+public sealed partial class ServerLifecyclePipeline(
     IServerLifecycleRepository repository,
     IServerOperationProgressReporter reporter,
     IDeploymentStrategyResolver strategies,
     ServerConfigurationResolver configurationResolver,
     IGameMonitorRegistry monitorRegistry,
+    IGameAdapterRegistry adapters,
+    IServerBackupService backups,
+    IServerUploadStore uploads,
     ServerLifecycleOptions options,
     TimeProvider timeProvider,
     ILogger<ServerLifecyclePipeline> logger) : IServerLifecyclePipeline
@@ -64,20 +67,29 @@ public sealed class ServerLifecyclePipeline(
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            await (execution.Type switch
+            var result = await (execution.Type switch
             {
-                ServerOperationType.Create => CreateAsync(run, linked.Token),
-                ServerOperationType.Start => StartAsync(run, linked.Token),
+                ServerOperationType.Create => WithoutResult(CreateAsync(run, linked.Token)),
+                ServerOperationType.Start => WithoutResult(StartAsync(run, linked.Token)),
                 ServerOperationType.Stop => StopAsync(run, linked.Token),
-                ServerOperationType.Delete => DeleteAsync(run, linked.Token),
+                ServerOperationType.Restart => RestartAsync(run, linked.Token),
+                ServerOperationType.Delete => WithoutResult(DeleteAsync(run, linked.Token)),
+                ServerOperationType.UpdateConfiguration => UpdateConfigurationAsync(run, linked.Token),
+                ServerOperationType.ManageMods => ManageModsAsync(run, linked.Token),
+                ServerOperationType.ManageWorlds => ManageWorldsAsync(run, linked.Token),
                 _ => throw new LifecycleStepException(
                     "operation_not_supported", "This operation is not supported.")
             });
 
             await TryAsync(
-                () => reporter.ReportSucceededAsync(execution.OperationId, null, CancellationToken.None),
+                () => reporter.ReportSucceededAsync(execution.OperationId, result, CancellationToken.None),
                 run,
                 "report success");
+        }
+        catch (OwnerCancelledException exception)
+        {
+            // Acknowledged before anything irreversible: the runtime is unchanged.
+            await FailAsync(run, "operation_cancelled", exception.Message, [], cancelled: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -191,8 +203,14 @@ public sealed class ServerLifecyclePipeline(
 
     private async Task StartAsync(OperationRun run, CancellationToken cancellationToken)
     {
-        var (strategy, reference) = await ValidateExistingAsync(run, cancellationToken);
+        var (strategy, reference, _) = await ValidateExistingAsync(run, cancellationToken);
         await StartAndVerifyAsync(run, strategy, reference, cancellationToken);
+    }
+
+    private static async Task<string?> WithoutResult(Task task)
+    {
+        await task;
+        return null;
     }
 
     private async Task StartAndVerifyAsync(
@@ -212,17 +230,48 @@ public sealed class ServerLifecyclePipeline(
             reference.ServerInstanceId, ServerRuntimeState.Running, timeProvider.GetUtcNow(), cancellationToken);
     }
 
-    private async Task StopAsync(OperationRun run, CancellationToken cancellationToken)
+    private async Task<string?> StopAsync(OperationRun run, CancellationToken cancellationToken)
     {
-        var (strategy, reference) = await ValidateExistingAsync(run, cancellationToken);
-
-        await EnterAsync(run, ServerOperationStage.StoppingServer, cancellationToken);
-        await repository.RecordRuntimeAsync(
-            reference.ServerInstanceId, ServerRuntimeState.Stopping, timeProvider.GetUtcNow(), cancellationToken);
-        await strategy.StopAsync(reference, cancellationToken);
+        var (strategy, reference, _) = await ValidateExistingAsync(run, cancellationToken);
+        var payload = ServerOperationPayload.Parse(run.Execution.PayloadJson);
+        var warnings = await WarnPlayersAsync(run, strategy, reference, payload, "stop", cancellationToken);
+        await StopRuntimeAsync(run, strategy, reference, payload.Mode ?? ShutdownMode.Graceful, cancellationToken);
 
         // Shutdown is confirmed by observation, never assumed from the request.
         await EnterAsync(run, ServerOperationStage.VerifyingRuntime, cancellationToken);
+        await ConfirmStoppedAsync(strategy, reference, cancellationToken);
+        return warnings;
+    }
+
+    private async Task<string?> RestartAsync(OperationRun run, CancellationToken cancellationToken)
+    {
+        var (strategy, reference, _) = await ValidateExistingAsync(run, cancellationToken);
+        var payload = ServerOperationPayload.Parse(run.Execution.PayloadJson);
+        var warnings = await WarnPlayersAsync(run, strategy, reference, payload, "restart", cancellationToken);
+        await StopRuntimeAsync(run, strategy, reference, payload.Mode ?? ShutdownMode.Graceful, cancellationToken);
+        await ConfirmStoppedAsync(strategy, reference, cancellationToken);
+        await StartAndVerifyAsync(run, strategy, reference, cancellationToken);
+        return warnings;
+    }
+
+    private async Task StopRuntimeAsync(
+        OperationRun run,
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        ShutdownMode mode,
+        CancellationToken cancellationToken)
+    {
+        await EnterAsync(run, ServerOperationStage.StoppingServer, cancellationToken);
+        await repository.RecordRuntimeAsync(
+            reference.ServerInstanceId, ServerRuntimeState.Stopping, timeProvider.GetUtcNow(), cancellationToken);
+        await strategy.StopAsync(reference, mode, options.GracefulStopTimeout, cancellationToken);
+    }
+
+    private async Task ConfirmStoppedAsync(
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        CancellationToken cancellationToken)
+    {
         var observation = await strategy.InspectAsync(reference, includeResourceUsage: false, cancellationToken);
         if (observation.AnyRunning)
         {
@@ -234,6 +283,202 @@ public sealed class ServerLifecyclePipeline(
         await repository.RecordRuntimeAsync(
             reference.ServerInstanceId, ServerRuntimeState.Stopped, timeProvider.GetUtcNow(), cancellationToken);
     }
+
+    // Stops a running server before a change to its files or container and
+    // reports the stage either way, so the step list stays truthful.
+    private async Task StopForChangeAsync(
+        OperationRun run,
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        bool wasRunning,
+        CancellationToken cancellationToken)
+    {
+        await EnterAsync(run, ServerOperationStage.StoppingServer, cancellationToken);
+        if (!wasRunning)
+        {
+            return;
+        }
+
+        await repository.RecordRuntimeAsync(
+            reference.ServerInstanceId, ServerRuntimeState.Stopping, timeProvider.GetUtcNow(), cancellationToken);
+        await strategy.StopAsync(reference, ShutdownMode.Graceful, options.GracefulStopTimeout, cancellationToken);
+        await ConfirmStoppedAsync(strategy, reference, cancellationToken);
+    }
+
+    private async Task BackupIfRequestedAsync(
+        OperationRun run,
+        ServerOperationPayload payload,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (!payload.Backup)
+        {
+            return;
+        }
+
+        await EnterAsync(run, ServerOperationStage.CreatingBackup, cancellationToken);
+        await backups.CreateAsync(run.Execution.ServerInstanceId, run.Execution.OperationId, reason, cancellationToken);
+    }
+
+    // Broadcasts an in-game countdown and checks for the owner's cancellation
+    // until it ends. Nothing irreversible happens before the final check.
+    private async Task<string?> WarnPlayersAsync(
+        OperationRun run,
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        ServerOperationPayload payload,
+        string verb,
+        CancellationToken cancellationToken)
+    {
+        if (!payload.WarnPlayers)
+        {
+            return null;
+        }
+
+        await EnterAsync(run, ServerOperationStage.WarningPlayers, cancellationToken);
+        var execution = run.Execution;
+        var adapter = RuntimeAdapter(execution);
+        var service = adapter?.GetService(execution.AdapterConfigurationJson!);
+        if (adapter is null || service is null ||
+            execution.VerifiedFeatures?.Contains(Adapters.FeatureKeys.GameCommands) != true)
+        {
+            throw new LifecycleStepException(
+                "countdown_unavailable",
+                "This server cannot broadcast a countdown. Stop it without warning players instead.");
+        }
+
+        var total = options.ShutdownWarningDuration;
+        var marks = new Queue<double>(
+            new[] { total.TotalSeconds, 300, 240, 180, 120, 60, 30, 10 }
+                .Where(mark => mark <= total.TotalSeconds && mark > 0)
+                .Distinct()
+                .OrderDescending());
+        var delivered = 0;
+        var failed = 0;
+
+        async Task BroadcastAsync(string message)
+        {
+            if (adapter.BroadcastCommand(execution.AdapterConfigurationJson!, message) is not { } arguments)
+            {
+                failed++;
+                return;
+            }
+
+            try
+            {
+                var result = await strategy.ExecuteAsync(reference, service, arguments, options.ConsoleCommandTimeout, cancellationToken);
+                if (result.ExitCode == 0 && !result.TimedOut)
+                {
+                    delivered++;
+                    return;
+                }
+            }
+            catch (DeploymentException exception)
+            {
+                logger.LogWarning(exception, "A countdown warning for server {ServerId} was not delivered.", execution.ServerInstanceId);
+            }
+
+            failed++;
+        }
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            if (await repository.IsCancellationRequestedAsync(execution.OperationId, cancellationToken))
+            {
+                await BroadcastAsync($"The scheduled server {verb} was cancelled.");
+                throw new OwnerCancelledException($"The scheduled {verb} was cancelled. The server keeps running.");
+            }
+
+            var remaining = total - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (remaining <= TimeSpan.Zero)
+            {
+                break;
+            }
+
+            while (marks.Count > 0 && remaining.TotalSeconds <= marks.Peek() + 0.5)
+            {
+                await BroadcastAsync($"The server will {verb} in {Describe(TimeSpan.FromSeconds(marks.Dequeue()))}.");
+            }
+
+            await Task.Delay(remaining < TimeSpan.FromSeconds(2) ? remaining : TimeSpan.FromSeconds(2), cancellationToken);
+        }
+
+        if (await repository.IsCancellationRequestedAsync(execution.OperationId, cancellationToken))
+        {
+            throw new OwnerCancelledException($"The scheduled {verb} was cancelled. The server keeps running.");
+        }
+
+        await BroadcastAsync($"The server will {verb} now.");
+        return JsonSerializer.Serialize(new { countdownWarningsDelivered = delivered, countdownWarningsFailed = failed }, JsonOptions);
+    }
+
+    private static string Describe(TimeSpan time) =>
+        time.TotalSeconds >= 60
+            ? $"{(int)Math.Round(time.TotalMinutes)} minute{((int)Math.Round(time.TotalMinutes) == 1 ? "" : "s")}"
+            : (int)Math.Round(time.TotalSeconds) <= 1
+                ? "1 second"
+                : $"{(int)Math.Round(time.TotalSeconds)} seconds";
+
+    // Applies an accepted configuration revision: the container is recreated
+    // from the pinned version with the new values and the same volumes.
+    private async Task<string?> UpdateConfigurationAsync(OperationRun run, CancellationToken cancellationToken)
+    {
+        var execution = run.Execution;
+        var payload = ServerOperationPayload.Parse(execution.PayloadJson);
+        var (strategy, reference, observation) = await ValidateExistingAsync(run, cancellationToken);
+
+        // A delayed operation never applies an older revision over a newer one.
+        if (payload.ConfigurationRevision != execution.ConfigurationRevision ||
+            payload.Configuration is not { ValueKind: JsonValueKind.Object } values)
+        {
+            throw new LifecycleStepException(
+                "configuration_superseded",
+                "A newer configuration change was accepted after this one, so this change was not applied.");
+        }
+
+        var configuration = ServerRequestValidator.DeserializeConfiguration(values.GetRawText());
+        var resolution = configurationResolver.Resolve(execution.UserManifestJson, configuration);
+        Require("configuration_invalid", "The server configuration is invalid.", resolution.Issues);
+        var resolved = ParseResolvedManifest(execution.ResolvedManifestJson)
+            ?? throw new LifecycleStepException(
+                "version_unavailable",
+                "This server's definition version can no longer be rendered. Contact its publisher.");
+
+        await BackupIfRequestedAsync(
+            run, payload, $"Before configuration revision {execution.ConfigurationRevision}", cancellationToken);
+        var wasRunning = observation.AnyRunning;
+        await StopForChangeAsync(run, strategy, reference, wasRunning, cancellationToken);
+
+        var handle = await strategy.ReconfigureAsync(
+            new ServerDeploymentContext(
+                execution.ServerInstanceId,
+                execution.OperationId,
+                execution.HostingMode,
+                resolved,
+                execution.Files,
+                resolution.TokenValues,
+                reference.Readiness),
+            (stage, token) => EnterAsync(run, stage, token),
+            cancellationToken);
+        await repository.RecordRuntimeAsync(
+            execution.ServerInstanceId, ServerRuntimeState.Stopped, timeProvider.GetUtcNow(), cancellationToken, handle);
+
+        if (wasRunning)
+        {
+            await StartAndVerifyAsync(run, strategy, reference, cancellationToken);
+        }
+
+        return JsonSerializer.Serialize(
+            new { appliedRevision = execution.ConfigurationRevision, restarted = wasRunning },
+            JsonOptions);
+    }
+
+    private IGameRuntimeAdapter? RuntimeAdapter(ServerOperationExecution execution) =>
+        execution.AdapterConfigurationJson is { } json &&
+        Adapters.AdapterConfigurationKey.Of(json) is { } key
+            ? adapters.Find(key) as IGameRuntimeAdapter
+            : null;
 
     private async Task DeleteAsync(OperationRun run, CancellationToken cancellationToken)
     {
@@ -274,7 +519,7 @@ public sealed class ServerLifecyclePipeline(
         await repository.MarkDeletedAsync(execution.ServerInstanceId, timeProvider.GetUtcNow(), cancellationToken);
     }
 
-    private async Task<(IDeploymentStrategy Strategy, ServerRuntimeReference Reference)> ValidateExistingAsync(
+    private async Task<(IDeploymentStrategy Strategy, ServerRuntimeReference Reference, ServerRuntimeObservation Observation)> ValidateExistingAsync(
         OperationRun run,
         CancellationToken cancellationToken)
     {
@@ -299,7 +544,7 @@ public sealed class ServerLifecyclePipeline(
                 "The server's container no longer exists. Delete the server and create it again.");
         }
 
-        return (strategy, reference);
+        return (strategy, reference, observation);
     }
 
     // Records the failure and the state the runtime is actually in. Cleanup
@@ -541,6 +786,8 @@ public sealed class ServerLifecyclePipeline(
         DeploymentFailureKind.StopFailed => ("server_stop_failed", exception.Message),
         DeploymentFailureKind.RemoveFailed => ("server_remove_failed", exception.Message),
         DeploymentFailureKind.Timeout => ("operation_timed_out", exception.Message),
+        DeploymentFailureKind.CommandFailed => ("server_command_failed", exception.Message),
+        DeploymentFailureKind.StorageMismatch => ("server_storage_mismatch", exception.Message),
         _ => ("lifecycle_failed", "The operation failed. Try again later.")
     };
 
@@ -568,6 +815,9 @@ public sealed class ServerLifecyclePipeline(
         // True once runtime work may have changed anything outside the database.
         public bool ResourcesMayExist { get; set; }
     }
+
+    // The owner cancelled the operation and the executor acknowledged it.
+    private sealed class OwnerCancelledException(string message) : Exception(message);
 
     private sealed class LifecycleStepException(
         string errorCode,

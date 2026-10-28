@@ -41,7 +41,11 @@ public enum DeploymentFailureKind
     NotReady = 7,
     StopFailed = 8,
     RemoveFailed = 9,
-    Timeout = 10
+    Timeout = 10,
+    // A file or console operation inside the server's runtime failed.
+    CommandFailed = 11,
+    // Recreation did not reattach the server's existing persistent storage.
+    StorageMismatch = 12
 }
 
 // A classified failure of a deployment strategy. Message is a safe summary;

@@ -17,5 +17,8 @@ public enum ServerOperationStage
     RemovingResources = 8,
     VerifyingRuntime = 9,
     Completed = 10,
-    Failed = 11
+    Failed = 11,
+    CreatingBackup = 12,
+    WarningPlayers = 13,
+    ApplyingFileChanges = 14
 }

@@ -24,5 +24,13 @@ public static class HangfireRecurringJobs
             job => job.ExecuteAsync(CancellationToken.None),
             Cron.Minutely(),
             new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+        // Bounded per run; samples are written at most once per configured interval.
+        recurringJobManager.AddOrUpdate<IPlayerHistoryJob>(
+            "playvia:player-history",
+            "default",
+            job => job.ExecuteAsync(CancellationToken.None),
+            Cron.Minutely(),
+            new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
     }
 }

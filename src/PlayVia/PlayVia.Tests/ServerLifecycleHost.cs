@@ -96,7 +96,9 @@ internal sealed class ServerLifecycleHost : IAsyncDisposable
         services.AddSingleton<IGameMonitor>(gameMonitor);
         configure?.Invoke(services);
 
-        return new ServerLifecycleHost(services.BuildServiceProvider(), root, runtime, dispatcher, gameMonitor, clock);
+        var provider = services.BuildServiceProvider();
+        UploadPipelineHost.EnsureReferenceData(provider);
+        return new ServerLifecycleHost(provider, root, runtime, dispatcher, gameMonitor, clock);
     }
 
     public AsyncServiceScope CreateScope() => Services.CreateAsyncScope();
@@ -105,7 +107,9 @@ internal sealed class ServerLifecycleHost : IAsyncDisposable
     public async Task<Guid> PublishVersionAsync(
         string? monitoring = Monitoring,
         string compose = ZipBuilder.Compose,
-        string version = "1.0.0")
+        string version = "1.0.0",
+        string? adapter = null,
+        PublisherType publisher = PublisherType.Community)
     {
         Guid definitionId;
         await using (var scope = CreateScope())
@@ -126,7 +130,8 @@ internal sealed class ServerLifecycleHost : IAsyncDisposable
                 Slug = "sample-" + Guid.NewGuid().ToString("N")[..8],
                 Description = "d",
                 Status = ServerDefinitionStatus.Published,
-                Visibility = ServerDefinitionVisibility.Public
+                Visibility = ServerDefinitionVisibility.Public,
+                PublisherType = publisher
             };
             database.ServerDefinitions.Add(definition);
             await database.SaveChangesAsync();
@@ -139,7 +144,8 @@ internal sealed class ServerLifecycleHost : IAsyncDisposable
             var request = UploadPipelineHost.CreateRequest(
                 archive, OtherOwner, definitionId, version, Manifest) with
             {
-                MonitoringConfigurationJson = monitoring
+                MonitoringConfigurationJson = monitoring,
+                AdapterConfigurationJson = adapter
             };
             var result = await scope.ServiceProvider.GetRequiredService<IVersionUploadPipeline>()
                 .UploadAsync(request, default);
@@ -271,9 +277,9 @@ internal sealed class ManualTimeProvider : TimeProvider
     public override DateTimeOffset GetUtcNow() => Now;
 }
 
-internal sealed class FakeGameMonitor : IGameMonitor
+internal class FakeGameMonitor(string type = "fake-game") : IGameMonitor
 {
-    public string Type => "fake-game";
+    public string Type => type;
     public List<GameMonitorEndpoint> Endpoints { get; } = [];
     public Func<GameMonitorEndpoint, GameMonitorSnapshot>? Respond { get; set; }
 

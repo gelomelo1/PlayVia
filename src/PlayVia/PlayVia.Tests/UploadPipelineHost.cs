@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Exceptions;
 using PlayVia.Application.Interfaces;
+using PlayVia.Application.Services;
 using PlayVia.Infrastructure;
 using PlayVia.Infrastructure.Persistence;
 
@@ -62,10 +63,20 @@ internal sealed class UploadPipelineHost : IAsyncDisposable
         services.AddSingleton<IContainerRuntime>(runtime);
         configure?.Invoke(services);
 
-        return new UploadPipelineHost(services.BuildServiceProvider(), root, runtime);
+        var provider = services.BuildServiceProvider();
+        EnsureReferenceData(provider);
+        return new UploadPipelineHost(provider, root, runtime);
     }
 
     public AsyncServiceScope CreateScope() => Services.CreateAsyncScope();
+
+    // The in-memory provider applies migration seed data (such as the adapter
+    // registry) only when the database is created explicitly.
+    public static void EnsureReferenceData(IServiceProvider provider)
+    {
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<PlayViaDbContext>().Database.EnsureCreated();
+    }
 
     public static VersionUploadRequest CreateRequest(
         Stream archive,
@@ -137,6 +148,7 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
     public ContainerRuntimeException? InspectFailure { get; set; }
     public bool StopLeavesRunning { get; set; }
     public int GamePort { get; set; } = 40000;
+    public string ServiceName { get; set; } = "game";
 
     public async Task<ContainerDeployment> StartAsync(
         ContainerDeploymentRequest request,
@@ -210,7 +222,7 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
                 ?
                 [
                     new ContainerServiceStatus(
-                        "game",
+                        ServiceName,
                         running ? "running" : "exited",
                         ContainerHealth.None,
                         running ? new Dictionary<int, int> { [25565] = GamePort } : new Dictionary<int, int>())
@@ -253,6 +265,235 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
     }
 
     public Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    // Named volumes per deployment, a fake filesystem shared by the service's
+    // containers, and every command run through exec or utility containers.
+    public Dictionary<string, List<string>> Volumes { get; } = [];
+    public SortedSet<string> Files { get; } = new(StringComparer.Ordinal);
+    public SortedSet<string> Directories { get; } = new(StringComparer.Ordinal) { "/", "/data" };
+    public List<(string Kind, IReadOnlyList<string> Arguments)> Commands { get; } = [];
+    public List<(string Source, string Target, IReadOnlyList<string> Files)> Copies { get; } = [];
+    public Func<IReadOnlyList<string>, ContainerCommandResult?>? OnExec { get; set; }
+    public bool RecreateDropsVolumes { get; set; }
+    public TimeSpan? LastStopGracePeriod { get; private set; }
+
+    public Task StopAsync(ContainerDeployment deployment, TimeSpan gracePeriod, CancellationToken cancellationToken)
+    {
+        LastStopGracePeriod = gracePeriod;
+        return StopAsync(deployment, cancellationToken);
+    }
+
+    public Task KillAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        Calls.Add("kill");
+        if (Deployments.ContainsKey(deployment.ProjectName))
+        {
+            Deployments[deployment.ProjectName] = false;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public async Task<ContainerDeployment> RecreateAsync(ContainerDeploymentRequest request, CancellationToken cancellationToken)
+    {
+        Calls.Add("recreate");
+        if (OnCreate is not null)
+        {
+            await OnCreate(request);
+        }
+
+        if (CreateFailure is not null)
+        {
+            throw CreateFailure;
+        }
+
+        var name = Name(request);
+        Deployments[name] = false;
+        if (RecreateDropsVolumes)
+        {
+            Volumes[name] = [name + "_replacement"];
+        }
+
+        return new ContainerDeployment(name);
+    }
+
+    public Task<IReadOnlyList<string>> ListVolumesAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        if (!Volumes.TryGetValue(deployment.ProjectName, out var volumes))
+        {
+            volumes = Deployments.ContainsKey(deployment.ProjectName) ? [deployment.ProjectName + "_data"] : [];
+            Volumes[deployment.ProjectName] = volumes;
+        }
+
+        return Task.FromResult<IReadOnlyList<string>>(volumes.ToArray());
+    }
+
+    public Task<ContainerCommandResult> ExecAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        Commands.Add(("exec", arguments));
+        if (!Deployments.TryGetValue(deployment.ProjectName, out var running) || !running)
+        {
+            return Task.FromResult(new ContainerCommandResult(1, string.Empty, false));
+        }
+
+        return Task.FromResult(OnExec?.Invoke(arguments) ?? RunFileCommand(arguments));
+    }
+
+    public Task<ContainerCommandResult> RunUtilityAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        Commands.Add(("run", arguments));
+        return Task.FromResult(OnExec?.Invoke(arguments) ?? RunFileCommand(arguments));
+    }
+
+    public async Task CopyToServiceAsync(
+        ContainerDeployment deployment,
+        string service,
+        IWorkspaceDirectory source,
+        string sourcePath,
+        string containerPath,
+        CancellationToken cancellationToken)
+    {
+        var root = ((PlayVia.Infrastructure.Workspaces.LocalWorkspaceDirectory)source).GetType()
+            .GetProperty("ContentPath", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(source) as string;
+        var copied = new List<string>();
+        if (sourcePath == ".")
+        {
+            Directories.Add(containerPath);
+            foreach (var file in Directory.EnumerateFiles(root!, "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(root!, file).Replace('\\', '/');
+                AddFile(containerPath + "/" + relative);
+                copied.Add(relative);
+            }
+        }
+        else
+        {
+            await using var stream = await source.OpenReadAsync(sourcePath, cancellationToken);
+            AddFile(containerPath);
+            copied.Add(sourcePath);
+        }
+
+        Copies.Add((sourcePath, containerPath, copied));
+    }
+
+    private void AddFile(string path)
+    {
+        Files.Add(path);
+        for (var parent = Parent(path); parent.Length > 0; parent = Parent(parent))
+        {
+            Directories.Add(parent);
+        }
+    }
+
+    private static string Parent(string path)
+    {
+        var index = path.LastIndexOf('/');
+        return index <= 0 ? string.Empty : path[..index];
+    }
+
+    // A small model of mkdir -p, mv -n -T, chown and the find listings that
+    // ContainerFileCommands produces.
+    private ContainerCommandResult RunFileCommand(IReadOnlyList<string> arguments)
+    {
+        var operands = arguments.SkipWhile(argument => argument != "--").Skip(1).ToArray();
+        switch (arguments[0])
+        {
+            case "mkdir":
+                foreach (var path in operands)
+                {
+                    for (var current = path; current.Length > 0; current = Parent(current))
+                    {
+                        Directories.Add(current);
+                    }
+                }
+
+                return new ContainerCommandResult(0, string.Empty, false);
+            case "chown":
+                return new ContainerCommandResult(0, string.Empty, false);
+            case "mv":
+            {
+                var (from, to) = (operands[0], operands[1]);
+                var isDirectory = Directories.Contains(from);
+                if (Files.Contains(to) || Directories.Contains(to) || !isDirectory && !Files.Contains(from) ||
+                    !Directories.Contains(Parent(to)))
+                {
+                    return new ContainerCommandResult(1, string.Empty, false);
+                }
+
+                foreach (var file in Files.Where(item => item == from || item.StartsWith(from + "/", StringComparison.Ordinal)).ToArray())
+                {
+                    Files.Remove(file);
+                    Files.Add(to + file[from.Length..]);
+                }
+
+                foreach (var directory in Directories.Where(item => item == from || item.StartsWith(from + "/", StringComparison.Ordinal)).ToArray())
+                {
+                    Directories.Remove(directory);
+                    Directories.Add(to + directory[from.Length..]);
+                }
+
+                return new ContainerCommandResult(0, string.Empty, false);
+            }
+            case "find":
+            {
+                var roots = arguments.Skip(1).TakeWhile(argument => argument.StartsWith('/')).ToArray();
+                var minDepth = int.Parse(arguments[Array.IndexOf(arguments.ToArray(), "-mindepth") + 1]);
+                var format = arguments[^1];
+                var output = new System.Text.StringBuilder();
+                var exit = 0;
+                foreach (var root in roots)
+                {
+                    if (!Directories.Contains(root))
+                    {
+                        exit = 1;
+                        continue;
+                    }
+
+                    if (format == ContainerFileCommands.WorldFormat)
+                    {
+                        foreach (var file in Files.Where(item => Parent(Parent(item)) == root && item.EndsWith("/level.dat", StringComparison.Ordinal)))
+                        {
+                            output.Append(Parent(file)).Append("\t1700000000.5\n");
+                        }
+                    }
+                    else if (minDepth == 1 && format == ContainerFileCommands.FileFormat)
+                    {
+                        foreach (var file in Files.Where(item => Parent(item) == root))
+                        {
+                            output.Append(root).Append('\t').Append(file[(root.Length + 1)..]).Append("\t42\t1700000000.5\n");
+                        }
+                    }
+                    else
+                    {
+                        foreach (var entry in Directories.Where(item => Parent(item) == root))
+                        {
+                            output.Append("d\t").Append(entry[(root.Length + 1)..]).Append('\n');
+                        }
+
+                        foreach (var entry in Files.Where(item => Parent(item) == root))
+                        {
+                            output.Append("f\t").Append(entry[(root.Length + 1)..]).Append('\n');
+                        }
+                    }
+                }
+
+                return new ContainerCommandResult(exit, output.ToString(), false);
+            }
+            default:
+                return new ContainerCommandResult(0, string.Empty, false);
+        }
+    }
 
     public Task<string> GetDiagnosticsAsync(ContainerDeployment deployment, int maxBytes, CancellationToken cancellationToken) =>
         Task.FromResult("diagnostics");

@@ -1,5 +1,22 @@
 # Validation
 
+## Adapter registry and server management — 2026-10-28
+
+| Check | Result |
+| --- | --- |
+| .NET solution build | Passed, zero errors |
+| .NET tests | Passed, 409 passed and zero skipped (Docker integration tests included) |
+| EF migration `AddAdapterRegistryAndServerManagement` | Applied to the development database; `has-pending-model-changes` reports none |
+| Development seeding | Passed: Vanilla sample verified in place, Fabric sample uploaded through the full pipeline with a real Docker smoke test; 10 and 11 verified features |
+| Real-image checks | `rcon-cli --` stops option parsing; GNU `find -printf` and `mv -n -T` available; `docker cp` and `compose run` reach a stopped container's named volume |
+| Orval API client regeneration | Passed from the running Development OpenAPI endpoint |
+| React TypeScript production build, ESLint, Prettier check | Passed |
+| React tests (Vitest) | Passed, 23 tests |
+
+Not verified end to end in a browser against a live Minecraft server: the
+console, metrics and content flows were exercised through backend tests with a
+fake container runtime and the real-image checks above.
+
 ## Implicit field-ID tokens — 2026-10-24
 
 | Check | Result |

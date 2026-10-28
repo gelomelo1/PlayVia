@@ -1,6 +1,6 @@
 # PlayVia Business Logic
 
-Last updated: 2026-10-24
+Last updated: 2026-10-28
 
 Status: design baseline and implementation guide, with one implemented subsystem. The server-definition-version upload and validation pipeline (manifest field-ID tokens, safe ZIP processing, content-addressed storage, Docker Compose smoke test, transactional save, and upload status reporting) is implemented in the Application and Infrastructure layers; sections 5, 6, and 7 describe its actual behavior. The rest of this document, including the agent, execution workflows, quotas, and the remaining services, is the intended design and is not claimed to exist. Where a section mixes both, the text marks what is **implemented** and what is **planned**. In particular, there is no upload HTTP endpoint or UI yet, no scheduled storage cleanup job, and only local-filesystem storage and a Docker Compose runtime exist (behind replaceable interfaces).
 
@@ -301,6 +301,7 @@ Stages run in order. Each stage records a stable stage code, and the pipeline fa
 | `validating_manifest`      | The user manifest is parsed and validated (section 6).                                                                                                                                                                                                                                           |
 | `inspecting_archive`       | Archive metadata inspection without extraction, the per-definition logical quota check, then streamed extraction into a disposable workspace.                                                                                                                                                    |
 | `validating_tokens`        | Every extracted file is scanned for tokens; occurrences are matched to field IDs; the resolved manifest is built from the actual contents.                                                                                                                                    |
+| `validating_features`      | The optional adapter configuration and its declared features are verified against the registry and the Compose source (see [adapters-and-server-management.md](adapters-and-server-management.md)). |
 | `preparing_smoke_test`     | Smoke-test values are validated and a rendered test copy of the package is written to a separate workspace and verified.                                                                                                                                                                         |
 | `starting_test_deployment` | The rendered package is validated against the container security policy and started as an isolated Compose project.                                                                                                                                                                              |
 | `checking_readiness`       | The readiness probe is evaluated until it succeeds, fails, or times out; the deployment is always removed afterwards.                                                                                                                                                                            |
@@ -309,7 +310,7 @@ Stages run in order. Each stage records a stable stage code, and the pipeline fa
 | `completed`                | Terminal success. Housekeeping failures after the commit are logged and never turn a committed upload into a failure.                                                                                                                                                                            |
 | `failed`                   | The status message of a failed operation. The recorded stage code is the stage during which the failure happened, including the smoke-test stages `starting_test_deployment` and `checking_readiness`. |
 
-The pipeline reports these errors by stable error code, including `request_invalid`, `target_invalid`, `manifest_invalid`, `archive_invalid`, `definition_quota_exceeded`, `tokens_invalid`, `smoke_test_configuration_invalid`, `render_failed`, `container_runtime_unavailable`, `compose_policy_violation`, `smoke_test_start_failed`, `smoke_test_not_ready`, `blob_integrity_failed`, `version_exists`, `slug_taken`, `upload_cancelled`, and `upload_internal_error`. Individual problems are returned as issues with a code, a safe message, and optionally a package path, property, token ID, line, and column. Issues, messages, and errors never contain configuration values, secrets, absolute host paths, raw container output, or stack traces.
+The pipeline reports these errors by stable error code, including `request_invalid`, `target_invalid`, `manifest_invalid`, `adapter_configuration_invalid`, `archive_invalid`, `definition_quota_exceeded`, `tokens_invalid`, `smoke_test_configuration_invalid`, `render_failed`, `container_runtime_unavailable`, `compose_policy_violation`, `smoke_test_start_failed`, `smoke_test_not_ready`, `blob_integrity_failed`, `version_exists`, `slug_taken`, `upload_cancelled`, and `upload_internal_error`. Individual problems are returned as issues with a code, a safe message, and optionally a package path, property, token ID, line, and column. Issues, messages, and errors never contain configuration values, secrets, absolute host paths, raw container output, or stack traces.
 
 ### Safe ZIP processing
 
@@ -584,6 +585,11 @@ Each operation persists its current `Stage`, a stable `StageCode`, a safe `Statu
 | `Start`  | `validating_request`, `starting_server`, `verifying_runtime`                                                                     |
 | `Stop`   | `validating_request`, `stopping_server`, `verifying_runtime` (shutdown confirmed by inspection)                                  |
 | `Delete` | `validating_request`, `removing_resources`, `verifying_runtime` (removal confirmed by inspection)                                 |
+| `Stop`/`Restart` with options | optional `warning_players` (cancellable countdown), then stop (graceful or immediate), and for restart start and readiness |
+| `UpdateConfiguration` | `validating_request`, optional `creating_backup` (mock), `stopping_server`, `preparing_artifacts`, `applying_configuration`, `creating_container` (recreation with the same volumes), `starting_server`, `verifying_runtime` |
+| `ManageMods`/`ManageWorlds` | uploads: `validating_request`, `applying_file_changes`; activation: `validating_request`, optional `creating_backup`, `stopping_server`, `applying_file_changes`, `starting_server`, `verifying_runtime` |
+
+Plans are payload-aware: optional steps appear only when requested. These operations, cancellation and their limitations are documented in [adapters-and-server-management.md](adapters-and-server-management.md).
 
 Failures are classified (for example `configuration_invalid`, `version_unavailable`, `artifacts_unavailable`, `container_runtime_unavailable`, `container_policy_violation`, `container_create_failed`, `server_start_failed`, `server_not_ready`, `server_stop_failed`, `server_remove_failed`, `operation_timed_out`, `operation_cancelled`, `operation_interrupted`). Messages never contain runtime output, paths, container IDs or configuration values; details go to the server log with the operation and correlation IDs. A failed `Create` removes whatever it created; a cleanup failure is added as a `cleanup_failed` issue without replacing the primary error. After any failure the runtime is inspected again and the observed state is recorded (`Unknown` when it cannot be verified).
 
@@ -598,9 +604,11 @@ Readiness for `Running` (Test hosting): the declared container health check of t
 | `Create`              | Provision the runtime resources for a new instance.                             |
 | `Start`               | Start a retained instance using its pinned deployment contract.                 |
 | `Stop`                | Stop its running runtime without deleting the instance.                         |
-| `Restart`             | Execute a controlled stop/start sequence.                                       |
-| `UpdateConfiguration` | Apply a particular validated configuration revision.                            |
+| `Restart`             | Execute a controlled stop/start sequence. **Implemented.** |
+| `UpdateConfiguration` | Apply a particular validated configuration revision. **Implemented** (Test hosting). |
 | `Delete`              | Stop if necessary and remove the runtime resources required by deletion policy. |
+| `ManageMods`          | Stage, activate or deactivate mods of a compatible runtime. **Implemented.** |
+| `ManageWorlds`        | Stage or activate a world of a compatible runtime. **Implemented.** |
 
 ### Operation statuses
 
@@ -691,7 +699,7 @@ Hard deletion of definitions, versions, targets, or artifacts is blocked while r
 
 ### Monitoring
 
-Monitoring returns point-in-time snapshots and never changes lifecycle state. Container monitoring (`IContainerMonitor`) goes through the hosting mode's deployment strategy and reports running state, health, CPU and memory as the runtime provides them. Game monitoring (`IGameMonitor`) uses the adapter named in `ServerDefinitionVersion.MonitoringConfigurationJson`, which is separate from the user manifest, validated at upload against the registered adapters and frozen with the version, for example `{"game":{"type":"minecraft-slp","service":"minecraft","port":25565}}`. The Minecraft Server List Ping adapter reports version, protocol, online and maximum players and the MOTD; SLP cannot provide TPS or mod state, so those are not reported. Snapshots are cached for 10 seconds, bounded in concurrency and time, and a failure only affects that server's snapshot.
+Monitoring returns point-in-time snapshots and never changes lifecycle state. Container monitoring (`IContainerMonitor`) goes through the hosting mode's deployment strategy and reports running state, health, CPU and memory as the runtime provides them. Game monitoring (`IGameMonitor`) uses the adapter named in `ServerDefinitionVersion.MonitoringConfigurationJson`, which is separate from the user manifest, validated at upload against the registered adapters and frozen with the version, for example `{"game":{"type":"minecraft-slp","service":"minecraft","port":25565}}`. The Minecraft Server List Ping adapter reports version, protocol, online and maximum players and the MOTD; SLP cannot provide TPS or mod state. Capabilities beyond SLP (TPS, MSPT, entities, player names, console, mods, worlds, configuration, history) come from the separate adapter and feature registry, verified per version; see [adapters-and-server-management.md](adapters-and-server-management.md). Snapshots are cached for 10 seconds, bounded in concurrency and time, and a failure only affects that server's snapshot.
 
 The My Servers API calculates uptime from `ServerInstance.RunningSince` at request time and returns aggregates (total, running, online players); the monthly cost is a labelled placeholder until billing exists. The page refreshes through ordinary REST polling (30 seconds by default, configurable per browser).
 
@@ -782,8 +790,8 @@ Resolve these when implementing the relevant feature; do not treat them as exist
 | Packaging         | Reproducible builds, execution approval for real instances, pinned external runtime dependencies, and a Docker-outside-of-Docker bind-mount path mapping for package bind mounts.                                |
 | Runtime readiness | Readiness for non-Test hosting modes (Test hosting is decided, see section 10) and for real server instances beyond (the upload smoke test already uses a request-supplied `ComposeHealthCheck`, `Tcp`, or `Http` probe), and other container runtimes.                      |
 | Delivery/recovery | Agent dispatch protocol and acknowledgments, executor leases for faster restart recovery (Test hosting uses Hangfire, atomic claims and the stale-age recovery of section 10).                                                                                                           |
-| Configuration     | Hot-reload/restart/reprovision rules, applied-revision reporting, and rollback/history requirements.                                                                                                             |
-| Retention         | Instance/operation history, game data, backups, retired versions, scheduling and enabling the storage cleanup (`CleanupAbandonedAsync`) with a grace period, and account deletion.                               |
+| Configuration     | Hot-reload rules and rollback/history requirements. Decided for Test hosting: a change recreates the container with the same volumes (see adapters-and-server-management.md). |
+| Retention         | Instance/operation history, game data, real backups (only a labelled mock exists), retired versions, scheduling and enabling the storage cleanup (`CleanupAbandonedAsync`) with a grace period, and account deletion.                               |
 | Quotas            | Per-user active-resource counts, retained-storage accounting, product limits above the technical upload defaults, and administrator overrides.                                                                   |
 | Hosting           | Allocation/isolation for PlayVia-hosted servers and a model for shared hosts.                                                                                                                                    |
 | Secrets           | Encryption envelope, key storage/rotation, reference tracking, and deletion behavior.                                                                                                                            |

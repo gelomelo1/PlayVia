@@ -1,4 +1,5 @@
 using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Exceptions;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Enums;
@@ -42,9 +43,45 @@ public abstract class UnsupportedDeploymentStrategy : IDeploymentStrategy
     public Task DeleteAsync(ServerRuntimeReference server, CancellationToken cancellationToken) =>
         throw Unsupported();
 
-    public Task SendCommandAsync(
+    public string RuntimeAccessUnavailableReason => UnavailableReason;
+
+    string? IDeploymentStrategy.RuntimeAccessUnavailableReason => RuntimeAccessUnavailableReason;
+
+    public Task StopAsync(
         ServerRuntimeReference server,
-        string command,
+        ShutdownMode mode,
+        TimeSpan gracePeriod,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<ServerDeploymentHandle> ReconfigureAsync(
+        ServerDeploymentContext context,
+        Func<ServerOperationStage, CancellationToken, Task> onStage,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<ContainerCommandResult> ExecuteAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<ContainerCommandResult> RunUtilityAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task CopyToServiceAsync(
+        ServerRuntimeReference server,
+        string service,
+        IWorkspaceDirectory source,
+        string sourcePath,
+        string containerPath,
         CancellationToken cancellationToken) =>
         throw Unsupported();
 

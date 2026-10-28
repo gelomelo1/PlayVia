@@ -11,3 +11,7 @@ pipeline progress. `HostingProvider` is reference data for infrastructure
 provider integrations, independent of a target's hosting mode, and
 `ServerDraft` stores resumable Create Server wizard selections without owning
 any infrastructure.
+`GameAdapter` and `AdapterFeature` are the adapter registry's reference rows,
+`ServerDefinitionVersionFeature` stores a version's verified features,
+`ServerMetricSample` holds recorded metric observations (no audit fields), and
+`ServerBackup` records mock backup requests.

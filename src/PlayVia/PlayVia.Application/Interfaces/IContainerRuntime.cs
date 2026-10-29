@@ -77,6 +77,8 @@ public interface IContainerRuntime
 
     // Runs a fixed argument list as the entrypoint of a temporary container of
     // the service, with the service's volumes; works while the server is stopped.
+    // The temporary container is removed also when the call times out or is
+    // cancelled.
     Task<ContainerCommandResult> RunUtilityAsync(
         ContainerDeployment deployment,
         string service,
@@ -92,6 +94,30 @@ public interface IContainerRuntime
         IWorkspaceDirectory source,
         string sourcePath,
         string containerPath,
+        CancellationToken cancellationToken);
+
+    // The last lines of a service's output (running or stopped). Untrusted.
+    Task<string> ReadLogsAsync(
+        ContainerDeployment deployment,
+        string service,
+        int tail,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Follows a service's output from its last lines until disposed.
+    Task<IInteractiveProcess> FollowLogsAsync(
+        ContainerDeployment deployment,
+        string service,
+        int tail,
+        CancellationToken cancellationToken);
+
+    // Starts fixed arguments in the running container of a service with
+    // standard input attached, as the given user (or the image's user).
+    Task<IInteractiveProcess> StartExecSessionAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
         CancellationToken cancellationToken);
 
     Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken);

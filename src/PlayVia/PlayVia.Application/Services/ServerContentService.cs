@@ -53,7 +53,7 @@ public sealed class ServerContentService(
         catch (DeploymentException exception)
         {
             logger.LogInformation(exception, "Mods of server {ServerId} could not be listed.", serverId);
-            return empty with { ListingError = "The server's mod folders could not be read. Try again in a moment." };
+            return empty with { ListingError = ListingError(exception, "mod folders") };
         }
     }
 
@@ -138,7 +138,7 @@ public sealed class ServerContentService(
         catch (DeploymentException exception)
         {
             logger.LogInformation(exception, "Worlds of server {ServerId} could not be listed.", serverId);
-            return empty with { ListingError = "The server's world folders could not be read. Try again in a moment." };
+            return empty with { ListingError = ListingError(exception, "world folders") };
         }
     }
 
@@ -299,24 +299,51 @@ public sealed class ServerContentService(
         CancellationToken cancellationToken)
     {
         var card = context.Card;
-        var result = await strategies.Resolve(card.HostingMode).RunUtilityAsync(
-            new ServerRuntimeReference(
-                card.Id,
-                card.HostingMode,
-                card.RuntimeId,
-                ServerReadiness.From(monitorRegistry.Parse(card.MonitoringConfigurationJson).Configuration)),
-            layout.Service,
-            command,
-            options.FileCommandTimeout,
-            cancellationToken);
+
+        // A listing answers a request, so the whole listing (runtime inspection
+        // and, for a stopped server, a temporary utility container) gets one
+        // bounded deadline. Expiry is reported as a timeout; cancellation by the
+        // caller (for example a closed browser tab) still propagates as such.
+        // The runtime removes a temporary container in either case.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(options.ContentListingTimeout);
+        ContainerCommandResult result;
+        try
+        {
+            result = await strategies.Resolve(card.HostingMode).RunUtilityAsync(
+                new ServerRuntimeReference(
+                    card.Id,
+                    card.HostingMode,
+                    card.RuntimeId,
+                    ServerReadiness.From(monitorRegistry.Parse(card.MonitoringConfigurationJson).Configuration)),
+                layout.Service,
+                command,
+                options.ContentListingTimeout,
+                deadline.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new DeploymentException(DeploymentFailureKind.Timeout, "Listing the server's files timed out.");
+        }
+
+        if (result.TimedOut)
+        {
+            throw new DeploymentException(DeploymentFailureKind.Timeout, "Listing the server's files timed out.");
+        }
+
         // find exits with 1 when a directory does not exist yet; its other output is still valid.
-        if (result.TimedOut || result.ExitCode is not (0 or 1))
+        if (result.ExitCode is not (0 or 1))
         {
             throw new DeploymentException(DeploymentFailureKind.CommandFailed, "The server's files could not be listed.");
         }
 
         return parse(result.Output);
     }
+
+    private static string ListingError(DeploymentException exception, string what) =>
+        exception.Kind == DeploymentFailureKind.Timeout
+            ? $"Listing the server's {what} took too long and was stopped. Try again in a moment."
+            : $"The server's {what} could not be read. Try again in a moment.";
 
     private static IReadOnlyList<ServerContentItemDto> Items(IReadOnlyList<ContainerFileEntry> files, string directory) =>
         files

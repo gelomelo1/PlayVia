@@ -179,6 +179,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("GameAdapterId")
                         .HasColumnType("uuid");
 
@@ -186,6 +189,11 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -228,7 +236,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("GameAdapterId", "Key")
                         .IsUnique();
 
-                    b.ToTable("AdapterFeatures", (string)null);
+                    b.ToTable("AdapterFeatures");
 
                     b.HasData(
                         new
@@ -237,8 +245,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Online and maximum players reported by the Server List Ping protocol.",
+                            DisplayOrder = 10,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "player-count",
+                            Kind = "Query",
                             Name = "Current player count",
                             Requirements = "A minecraft-slp game monitor in the version's monitoring configuration.",
                             Status = "Available",
@@ -250,8 +260,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Category = "Players",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Names of the players currently online, from the server's list command.",
+                            DisplayOrder = 20,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "player-list",
+                            Kind = "Query",
                             Name = "Player list",
                             Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
                             Status = "Available",
@@ -263,8 +275,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Ticks per second, derived from the /tick query target rate and average tick time.",
+                            DisplayOrder = 30,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "tps",
+                            Kind = "Query",
                             Name = "Server TPS",
                             Requirements = "Minecraft 1.20.3 or newer (the /tick command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
                             Status = "Available",
@@ -276,8 +290,10 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Average milliseconds per tick reported by /tick query.",
+                            DisplayOrder = 40,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "mspt",
+                            Kind = "Query",
                             Name = "Server MSPT",
                             Requirements = "Minecraft 1.20.3 or newer (the /tick command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
                             Status = "Available",
@@ -285,25 +301,14 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
-                            Id = new Guid("019a2a00-0000-7000-8000-000000000105"),
-                            Category = "Metrics",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Number of chunks currently loaded.",
-                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
-                            Key = "loaded-chunks",
-                            Name = "Loaded chunks",
-                            Requirements = "Minecraft commands do not report loaded chunks. A server-side metrics integration is required and PlayVia does not provide one yet.",
-                            Status = "ComingSoon",
-                            Unit = "chunks"
-                        },
-                        new
-                        {
                             Id = new Guid("019a2a00-0000-7000-8000-000000000106"),
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Number of entities in loaded chunks, counted with /execute if entity @e.",
+                            DisplayOrder = 50,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "loaded-entities",
+                            Kind = "Query",
                             Name = "Loaded entities",
                             Requirements = "Minecraft 1.13 or newer (the /execute command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
                             Status = "Available",
@@ -311,12 +316,29 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000105"),
+                            Category = "Metrics",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Number of chunks currently loaded.",
+                            DisplayOrder = 60,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "loaded-chunks",
+                            Kind = "Query",
+                            Name = "Loaded chunks",
+                            Requirements = "Minecraft commands do not report loaded chunks. A server-side metrics integration is required and PlayVia does not provide one yet.",
+                            Status = "ComingSoon",
+                            Unit = "chunks"
+                        },
+                        new
+                        {
                             Id = new Guid("019a2a00-0000-7000-8000-000000000107"),
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Player counts recorded periodically by PlayVia while the server runs.",
+                            DisplayOrder = 70,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "player-history",
+                            Kind = "Query",
                             Name = "Player count history",
                             Requirements = "The player-count feature.",
                             Status = "Available",
@@ -324,66 +346,136 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
-                            Id = new Guid("019a2a00-0000-7000-8000-000000000108"),
-                            Category = "Lifecycle",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Stops the server with a save-friendly signal, optionally after an in-game five-minute countdown.",
-                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
-                            Key = "graceful-shutdown",
-                            Name = "Graceful shutdown",
-                            Requirements = "The itzg/minecraft-server image, which saves the world when it receives a stop signal. Countdown warnings also need the game-commands feature.",
-                            Status = "Available",
-                            Unit = ""
-                        },
-                        new
-                        {
                             Id = new Guid("019a2a00-0000-7000-8000-000000000109"),
                             Category = "Administration",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Runs server console commands through the adapter (not a host or container shell).",
+                            DisplayOrder = 100,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "game-commands",
-                            Name = "Game server commands",
+                            Kind = "Console",
+                            Name = "Game server console",
                             Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
                             Status = "Available",
                             Unit = ""
                         },
                         new
                         {
-                            Id = new Guid("019a2a00-0000-7000-8000-000000000110"),
-                            Category = "Administration",
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000114"),
+                            Category = "Players",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Direct command access to the server container.",
+                            Description = "Disconnects an online player with a message shown to that player.",
+                            DisplayOrder = 200,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
-                            Key = "container-cli",
-                            Name = "Container command line",
-                            Requirements = "Not offered: PlayVia exposes no container or host shell. Use game server commands instead.",
-                            Status = "ComingSoon",
-                            Unit = ""
-                        },
-                        new
-                        {
-                            Id = new Guid("019a2a00-0000-7000-8000-000000000111"),
-                            Category = "Configuration",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Changes the version's configuration fields and recreates the container with the same storage.",
-                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
-                            Key = "managed-configuration",
-                            Name = "Managed configuration",
-                            Requirements = "The itzg/minecraft-server image, which rewrites server.properties from its environment on every start.",
+                            Key = "player-kick",
+                            Kind = "Management",
+                            Name = "Kick players",
+                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
                             Status = "Available",
                             Unit = ""
                         },
                         new
                         {
-                            Id = new Guid("019a2a00-0000-7000-8000-000000000112"),
-                            Category = "Content",
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000115"),
+                            Category = "Administration",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Uploads mods into a staging folder and activates or deactivates them.",
+                            Description = "Sets or removes the password players need to join.",
+                            DisplayOrder = 210,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
-                            Key = "mod-management",
-                            Name = "Mod management",
-                            Requirements = "A Fabric, Quilt, Forge or NeoForge distribution on the itzg/minecraft-server image.",
+                            Key = "server-password",
+                            Kind = "Management",
+                            Name = "Server password",
+                            Requirements = "Minecraft: Java Edition servers have no join password, so the Minecraft adapter cannot implement this feature. Use the whitelist to restrict who can join.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000116"),
+                            Category = "Players",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Lists, adds and removes whitelisted players and turns whitelist enforcement on or off.",
+                            DisplayOrder = 220,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "whitelist",
+                            Kind = "Management",
+                            Name = "Whitelist",
+                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000117"),
+                            Category = "Configuration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Changes the message shown in the multiplayer server list.",
+                            DisplayOrder = 230,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "motd",
+                            Kind = "Management",
+                            Name = "Message of the day",
+                            Requirements = "Minecraft has no console command that changes the MOTD of a running server, so the Minecraft adapter does not implement it. Change it on the Config tab if the server definition exposes it.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000118"),
+                            Category = "Administration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Shows the latest lines of the game server's log.",
+                            DisplayOrder = 240,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "server-logs",
+                            Kind = "Management",
+                            Name = "Server log",
+                            Requirements = "The itzg/minecraft-server image, which writes the game log to the container output.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000119"),
+                            Category = "Players",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Broadcasts a message to every player or sends a private message to one player.",
+                            DisplayOrder = 250,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "player-messages",
+                            Kind = "Management",
+                            Name = "Send messages",
+                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000120"),
+                            Category = "Configuration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Changes how many players may be online at the same time.",
+                            DisplayOrder = 260,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "max-players",
+                            Kind = "Management",
+                            Name = "Maximum player count",
+                            Requirements = "Minecraft reads max-players from server.properties at startup and has no console command to change it, so the Minecraft adapter does not implement it. Change it on the Config tab if the server definition exposes it.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000121"),
+                            Category = "Administration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Lists server operators and grants or revokes operator permissions.",
+                            DisplayOrder = 270,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "operators",
+                            Kind = "Management",
+                            Name = "Operators",
+                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled). The operator list is read from ops.json in the image's data folder.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -393,10 +485,57 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Category = "Content",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Description = "Uploads worlds into a staging folder and switches the active world, keeping the previous one.",
+                            DisplayOrder = 280,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "world-management",
+                            Kind = "Management",
                             Name = "World management",
                             Requirements = "A single-folder world layout (Vanilla, Fabric, Quilt, Forge or NeoForge) on the itzg/minecraft-server image.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000112"),
+                            Category = "Content",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Uploads mods into a staging folder and activates or deactivates them.",
+                            DisplayOrder = 290,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "mod-management",
+                            Kind = "Management",
+                            Name = "Mod management",
+                            Requirements = "A Fabric, Quilt, Forge or NeoForge distribution on the itzg/minecraft-server image.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000111"),
+                            Category = "Configuration",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Changes the version's configuration fields and recreates the container with the same storage.",
+                            DisplayOrder = 300,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "managed-configuration",
+                            Kind = "Management",
+                            Name = "Managed configuration",
+                            Requirements = "The itzg/minecraft-server image, which rewrites server.properties from its environment on every start.",
+                            Status = "Available",
+                            Unit = ""
+                        },
+                        new
+                        {
+                            Id = new Guid("019a2a00-0000-7000-8000-000000000108"),
+                            Category = "Lifecycle",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Description = "Stops the server with a save-friendly signal, optionally after an in-game five-minute countdown.",
+                            DisplayOrder = 310,
+                            GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
+                            Key = "graceful-shutdown",
+                            Kind = "Management",
+                            Name = "Graceful shutdown",
+                            Requirements = "The itzg/minecraft-server image, which saves the world when it receives a stop signal. Countdown warnings also need the game server console feature.",
                             Status = "Available",
                             Unit = ""
                         });
@@ -466,7 +605,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("Agents", (string)null);
+                    b.ToTable("Agents");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ApplicationUser", b =>
@@ -613,7 +752,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("Artifacts", (string)null);
+                    b.ToTable("Artifacts");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.DeploymentTarget", b =>
@@ -685,7 +824,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "Status");
 
-                    b.ToTable("DeploymentTargets", (string)null);
+                    b.ToTable("DeploymentTargets");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Game", b =>
@@ -737,7 +876,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExternalProvider", "ExternalGameId")
                         .IsUnique();
 
-                    b.ToTable("Games", (string)null);
+                    b.ToTable("Games");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.GameAdapter", b =>
@@ -807,7 +946,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("GameAdapters", (string)null);
+                    b.ToTable("GameAdapters");
 
                     b.HasData(
                         new
@@ -872,7 +1011,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UpdatedByUserId");
 
-                    b.ToTable("HostingProviders", (string)null);
+                    b.ToTable("HostingProviders");
 
                     b.HasData(
                         new
@@ -951,7 +1090,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
 
-                    b.ToTable("PendingRegistrations", (string)null);
+                    b.ToTable("PendingRegistrations");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.Secret", b =>
@@ -1007,7 +1146,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("OwnerUserId", "Name")
                         .IsUnique();
 
-                    b.ToTable("Secrets", (string)null);
+                    b.ToTable("Secrets");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerBackup", b =>
@@ -1064,7 +1203,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ServerInstanceId", "CreatedAt");
 
-                    b.ToTable("ServerBackups", (string)null);
+                    b.ToTable("ServerBackups");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinition", b =>
@@ -1141,7 +1280,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("GameId", "Status", "Visibility");
 
-                    b.ToTable("ServerDefinitions", (string)null);
+                    b.ToTable("ServerDefinitions");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersion", b =>
@@ -1230,7 +1369,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServerDefinitionId", "Version")
                         .IsUnique();
 
-                    b.ToTable("ServerDefinitionVersions", (string)null);
+                    b.ToTable("ServerDefinitionVersions");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersionFeature", b =>
@@ -1287,7 +1426,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServerDefinitionVersionId", "AdapterFeatureId")
                         .IsUnique();
 
-                    b.ToTable("ServerDefinitionVersionFeatures", (string)null);
+                    b.ToTable("ServerDefinitionVersionFeatures");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDefinitionVersionFile", b =>
@@ -1339,7 +1478,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                     b.HasIndex("ServerDefinitionVersionId", "Path")
                         .IsUnique();
 
-                    b.ToTable("ServerDefinitionVersionFiles", (string)null);
+                    b.ToTable("ServerDefinitionVersionFiles");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerDraft", b =>
@@ -1409,7 +1548,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "CreatedAt");
 
-                    b.ToTable("ServerDrafts", (string)null);
+                    b.ToTable("ServerDrafts");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerInstance", b =>
@@ -1498,7 +1637,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerUserId", "DeletedAt");
 
-                    b.ToTable("ServerInstances", (string)null);
+                    b.ToTable("ServerInstances");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerMetricSample", b =>
@@ -1529,7 +1668,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ServerInstanceId", "Metric", "ObservedAt");
 
-                    b.ToTable("ServerMetricSamples", (string)null);
+                    b.ToTable("ServerMetricSamples");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.ServerOperation", b =>
@@ -1651,7 +1790,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "CreatedAt");
 
-                    b.ToTable("ServerOperations", (string)null);
+                    b.ToTable("ServerOperations");
                 });
 
             modelBuilder.Entity("PlayVia.Domain.Entities.VersionUploadOperation", b =>
@@ -1747,7 +1886,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "CreatedAt");
 
-                    b.ToTable("VersionUploadOperations", (string)null);
+                    b.ToTable("VersionUploadOperations");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

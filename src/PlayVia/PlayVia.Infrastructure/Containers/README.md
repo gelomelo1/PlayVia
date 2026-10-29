@@ -18,4 +18,14 @@ containers and reads `docker stats` resource usage.
 
 Server management adds fixed-argument `exec`, utility `run`, `cp`, `kill`,
 graceful `stop` and volume listing, and `RecreateAsync`, which never removes
-volumes. The security policy rejects fixed volume names.
+volumes. The security policy rejects fixed volume names. Utility containers
+are named, so a utility `run` that times out or is cancelled is removed with
+`docker rm --force` instead of being orphaned. `ReadLogsAsync`,
+`FollowLogsAsync` and `StartExecSessionAsync` (with a validated `--user`) back
+the server log and the real-time sessions; `InteractiveProcess` streams their
+output through a bounded channel.
+
+`ProcessRunner` kills the whole process tree on timeout *and* on caller
+cancellation, waits (bounded) for it to exit and drains its output. A timeout
+returns `TimedOut = true`; caller cancellation throws
+`OperationCanceledException` for the caller's token.

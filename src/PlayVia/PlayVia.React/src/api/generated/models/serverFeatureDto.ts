@@ -6,12 +6,18 @@
  */
 import type { FeatureAvailability } from './featureAvailability'
 import type { FeatureCategory } from './featureCategory'
+import type { FeatureKind } from './featureKind'
+import type { FeatureVersionSupport } from './featureVersionSupport'
 
 export interface ServerFeatureDto {
   key: string
   name: string
   description: string
   category: FeatureCategory
+  kind: FeatureKind
+  displayOrder: number
+  implemented: boolean
+  versionSupport: FeatureVersionSupport
   availability: FeatureAvailability
   /** @nullable */
   reason: string | null

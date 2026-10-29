@@ -10,13 +10,21 @@ namespace PlayVia.Application.Services;
 // Decides, per server, whether each registered feature can be used now. The
 // same evaluation drives the UI and guards every backend endpoint, so a
 // hidden or disabled control is never the only protection. Order of checks:
-// registry status, version verification, hosting mode, server state.
-public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strategies)
+// registry status, adapter implementation, version verification, hosting
+// mode, server state.
+//
+// Runtime capabilities (container command line, container metrics) belong to
+// the hosting runtime, not to a game adapter, and are evaluated separately.
+public sealed class ServerCapabilityEvaluator(
+    IDeploymentStrategyResolver strategies,
+    IGameAdapterRegistry adapters)
 {
+    // Features that read from or send commands to the running game process.
     private static readonly HashSet<string> RunningFeatures = new(StringComparer.Ordinal)
     {
         FeatureKeys.PlayerCount, FeatureKeys.PlayerList, FeatureKeys.Tps, FeatureKeys.Mspt,
-        FeatureKeys.LoadedChunks, FeatureKeys.LoadedEntities, FeatureKeys.GameCommands
+        FeatureKeys.LoadedChunks, FeatureKeys.LoadedEntities, FeatureKeys.GameCommands,
+        FeatureKeys.PlayerKick, FeatureKeys.Whitelist, FeatureKeys.PlayerMessages, FeatureKeys.Operators
     };
 
     // Features that need no runtime access because they only read PlayVia's records.
@@ -25,24 +33,25 @@ public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strate
         FeatureKeys.PlayerHistory
     };
 
-    public IReadOnlyList<ServerFeatureDto> Evaluate(ServerManagementContext context)
-    {
-        var adapter = context.Adapter;
-        var registered = adapter?.Features ??
-            context.GameAdapters.SelectMany(item => item.Features).DistinctBy(feature => feature.Key).ToArray();
-        return registered.Select(feature => Evaluate(context, feature)).ToArray();
-    }
+    // Every feature registered for the server's adapter (or, without one, for
+    // its game's adapters), in the registry's stable display order.
+    public IReadOnlyList<ServerFeatureDto> Evaluate(ServerManagementContext context) =>
+        Registered(context)
+            .Select(item => Evaluate(context, item.AdapterKey, item.Feature))
+            .OrderBy(item => item.DisplayOrder)
+            .ThenBy(item => item.Key, StringComparer.Ordinal)
+            .ToArray();
 
     public ServerFeatureDto Evaluate(ServerManagementContext context, string featureKey)
     {
-        var feature = (context.Adapter?.Features ?? context.GameAdapters.SelectMany(item => item.Features))
-            .FirstOrDefault(item => item.Key == featureKey);
-        return feature is null
+        var match = Registered(context).FirstOrDefault(item => item.Feature.Key == featureKey);
+        return match.Feature is null
             ? new ServerFeatureDto(
-                featureKey, featureKey, string.Empty, FeatureCategory.Metrics, FeatureAvailability.Unsupported,
+                featureKey, featureKey, string.Empty, FeatureCategory.Metrics, FeatureKind.Query, int.MaxValue, false,
+                FeatureVersionSupport.NotDeclared, FeatureAvailability.Unsupported,
                 "No adapter for this server registers this feature.", string.Empty,
                 RunningFeatures.Contains(featureKey))
-            : Evaluate(context, feature);
+            : Evaluate(context, match.AdapterKey, match.Feature);
     }
 
     // Throws a safe conflict when the feature cannot be used now.
@@ -60,15 +69,54 @@ public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strate
     public bool IsAvailable(ServerManagementContext context, string featureKey) =>
         Evaluate(context, featureKey).Availability == FeatureAvailability.Available;
 
-    private ServerFeatureDto Evaluate(ServerManagementContext context, RegisteredFeature feature)
+    // A capability of the hosting runtime itself, independent of the game:
+    // available when the hosting mode gives PlayVia runtime access and the
+    // server has runtime resources (and runs, when that is required).
+    public RuntimeCapabilityDto EvaluateRuntime(ServerManagementContext context, bool requiresRunning) =>
+        RuntimeProblem(context, requiresRunning, "Start the server to use this.") is { } problem
+            ? new RuntimeCapabilityDto(FeatureAvailability.Unavailable, problem)
+            : new RuntimeCapabilityDto(FeatureAvailability.Available, null);
+
+    public void RequireRuntime(ServerManagementContext context, bool requiresRunning, string what)
+    {
+        var capability = EvaluateRuntime(context, requiresRunning);
+        if (capability.Availability != FeatureAvailability.Available)
+        {
+            throw new ServerRequestException(
+                ServerRequestFailureKind.Conflict,
+                "runtime_unavailable",
+                $"{what} is not available for this server: {capability.Reason}");
+        }
+    }
+
+    private static IEnumerable<(string AdapterKey, RegisteredFeature Feature)> Registered(ServerManagementContext context) =>
+        context.Adapter is { } adapter
+            ? adapter.Features.Select(feature => (adapter.Key, feature))
+            : context.GameAdapters
+                .SelectMany(item => item.Features.Select(feature => (item.Key, feature)))
+                .DistinctBy(item => item.feature.Key);
+
+    private ServerFeatureDto Evaluate(ServerManagementContext context, string adapterKey, RegisteredFeature feature)
     {
         var requiresRunning = RunningFeatures.Contains(feature.Key);
-        var (availability, reason) = Decide(context, feature, requiresRunning);
+        var implemented = adapters.Find(adapterKey)?.ImplementedFeatures.Contains(feature.Key) == true;
+        var declared = context.Adapter is null
+            ? null
+            : context.VersionFeatures.FirstOrDefault(item => item.Key == feature.Key);
+        var versionSupport = context.Adapter is null ? FeatureVersionSupport.NotVerified
+            : declared is null ? FeatureVersionSupport.NotDeclared
+            : declared.Verification == FeatureVerification.Verified ? FeatureVersionSupport.Verified
+            : FeatureVersionSupport.Unsupported;
+        var (availability, reason) = Decide(context, feature, implemented, declared, requiresRunning);
         return new ServerFeatureDto(
             feature.Key,
             feature.Name,
             feature.Description,
             feature.Category,
+            feature.Kind,
+            feature.DisplayOrder,
+            implemented,
+            versionSupport,
             availability,
             reason,
             feature.Unit,
@@ -78,6 +126,8 @@ public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strate
     private (FeatureAvailability, string?) Decide(
         ServerManagementContext context,
         RegisteredFeature feature,
+        bool implemented,
+        VersionFeatureEntry? declared,
         bool requiresRunning)
     {
         switch (feature.Status)
@@ -86,6 +136,12 @@ public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strate
                 return (FeatureAvailability.ComingSoon, feature.Requirements);
             case RegistryStatus.Disabled:
                 return (FeatureAvailability.Unavailable, "PlayVia has disabled this feature.");
+        }
+
+        // A registered feature without code is never offered, whatever a version claims.
+        if (!implemented)
+        {
+            return (FeatureAvailability.Unsupported, $"Not implemented by the adapter. {feature.Requirements}");
         }
 
         if (context.Adapter is not { } adapter)
@@ -99,7 +155,6 @@ public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strate
             return (FeatureAvailability.Unavailable, $"The {adapter.Name} adapter is currently not available.");
         }
 
-        var declared = context.VersionFeatures.FirstOrDefault(item => item.Key == feature.Key);
         if (declared is null)
         {
             return (FeatureAvailability.Unsupported,
@@ -116,27 +171,29 @@ public sealed class ServerCapabilityEvaluator(IDeploymentStrategyResolver strate
             return (FeatureAvailability.Available, null);
         }
 
+        return RuntimeProblem(context, requiresRunning, "Start the server to use this feature.") is { } problem
+            ? (FeatureAvailability.Unavailable, problem)
+            : (FeatureAvailability.Available, null);
+    }
+
+    private string? RuntimeProblem(ServerManagementContext context, bool requiresRunning, string notRunning)
+    {
         var card = context.Card;
         if (strategies.GetUnavailableReason(card.HostingMode) is { } hostingUnavailable)
         {
-            return (FeatureAvailability.Unavailable, hostingUnavailable);
+            return hostingUnavailable;
         }
 
         if (strategies.Resolve(card.HostingMode).RuntimeAccessUnavailableReason is { } accessUnavailable)
         {
-            return (FeatureAvailability.Unavailable, accessUnavailable);
+            return accessUnavailable;
         }
 
         if (string.IsNullOrEmpty(card.RuntimeId))
         {
-            return (FeatureAvailability.Unavailable, "The server has no runtime resources yet.");
+            return "The server has no runtime resources yet.";
         }
 
-        if (requiresRunning && card.RuntimeState != ServerRuntimeState.Running)
-        {
-            return (FeatureAvailability.Unavailable, "Start the server to use this feature.");
-        }
-
-        return (FeatureAvailability.Available, null);
+        return requiresRunning && card.RuntimeState != ServerRuntimeState.Running ? notRunning : null;
     }
 }

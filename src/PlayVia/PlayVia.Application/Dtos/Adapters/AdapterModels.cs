@@ -23,6 +23,8 @@ public sealed record FeatureCatalogEntry(
     string Name,
     string Description,
     FeatureCategory Category,
+    FeatureKind Kind,
+    int DisplayOrder,
     RegistryStatus Status,
     string Requirements,
     string Unit = "");
@@ -42,6 +44,8 @@ public sealed record RegisteredFeature(
     string Name,
     string Description,
     FeatureCategory Category,
+    FeatureKind Kind,
+    int DisplayOrder,
     RegistryStatus Status,
     string Requirements,
     string Unit);

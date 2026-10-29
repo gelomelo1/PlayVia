@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using PlayVia.Application.Dtos.Adapters;
 
 namespace PlayVia.Application.Services.Adapters.Minecraft;
 
@@ -40,6 +42,24 @@ public static partial class MinecraftConsoleParser
 
     [GeneratedRegex("^[A-Za-z0-9_]{1,16}$", RegexOptions.CultureInvariant)]
     private static partial Regex PlayerNamePattern();
+
+    [GeneratedRegex(@"There are (\d+) whitelisted players?(?:\(s\))?:?(.*)", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex WhitelistPattern();
+
+    // Vanilla feedback of commands that changed nothing or failed.
+    private static readonly string[] FailureFeedback =
+    [
+        "No player was found", "That player does not exist", "Player is already whitelisted",
+        "Player is not whitelisted", "Whitelist is already turned", "Nothing changed",
+        "Unknown or incomplete command", "Incorrect argument"
+    ];
+
+    private static readonly string[] SuccessFeedback =
+    [
+        "Kicked ", "Added ", "Removed ", "Made ", "Whitelist is now turned", "Reloaded the whitelist"
+    ];
+
+    public static bool IsValidPlayerName(string? name) => name is not null && PlayerNamePattern().IsMatch(name);
 
     public static MinecraftPlayerList? ParseList(string output)
     {
@@ -94,4 +114,69 @@ public static partial class MinecraftConsoleParser
             : null;
 
     private static string Clean(string output) => FormattingCodePattern().Replace(output, string.Empty);
+
+    public static IReadOnlyList<string>? ParseWhitelist(string output)
+    {
+        var text = Clean(output).Trim();
+        if (text.StartsWith("There are no whitelisted players", StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        var match = WhitelistPattern().Match(text);
+        return match.Success ? Names(match.Groups[2].Value) : null;
+    }
+
+    // ops.json: [{ "uuid": "...", "name": "Steve", "level": 4, ... }]
+    public static IReadOnlyList<GameOperator>? ParseOperators(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            return document.RootElement.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.Object &&
+                               item.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+                               IsValidPlayerName(name.GetString()))
+                .Select(item => new GameOperator(
+                    item.GetProperty("name").GetString()!,
+                    item.TryGetProperty("level", out var level) && level.TryGetInt32(out var value) ? value : null))
+                .DistinctBy(item => item.Name, StringComparer.Ordinal)
+                .Take(MaxPlayerNames)
+                .ToArray();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static GameActionOutcome InterpretOutcome(string output)
+    {
+        var text = Clean(output).Trim();
+        if (text.Length == 0)
+        {
+            return new GameActionOutcome(null, "The server accepted the command without feedback.");
+        }
+
+        if (FailureFeedback.Any(item => text.Contains(item, StringComparison.Ordinal)))
+        {
+            return new GameActionOutcome(false, text);
+        }
+
+        return new GameActionOutcome(
+            SuccessFeedback.Any(item => text.StartsWith(item, StringComparison.Ordinal)) ? true : null, text);
+    }
+
+    private static string[] Names(string list) =>
+        list
+            .Split([',', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(name => PlayerNamePattern().IsMatch(name))
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxPlayerNames)
+            .ToArray();
 }

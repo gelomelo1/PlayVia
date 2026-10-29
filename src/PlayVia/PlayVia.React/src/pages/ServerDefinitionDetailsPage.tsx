@@ -1,5 +1,6 @@
+import { useEffect } from 'react'
 import { isAxiosError } from 'axios'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { useGetApiGamesGameIdServerDefinitionsServerDefinitionId } from '../api/generated/server-definition/server-definition'
 import Breadcrumbs from '../components/Common/Breadcrumbs'
 import { NotFoundMessage } from '../components/Common/NotFoundMessage'
@@ -30,6 +31,14 @@ export function ServerDefinitionDetailsPage() {
     serverDefinitionId ?? '',
     { query: { enabled: validServerDefinitionId && validGameId } },
   )
+
+  // Links to one version (#version-<id>) scroll to it once the versions render.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (serverDefinition && hash.startsWith('#version-')) {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+    }
+  }, [hash, serverDefinition])
 
   const handleNavigateToGameDetails = () => navigate(`/games/${gameId}`)
   const handleNavigateToGames = () => navigate('/games')

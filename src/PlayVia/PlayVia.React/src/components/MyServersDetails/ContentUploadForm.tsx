@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import type { ContentUploadLimitsDto } from '../../api/generated/models'
 import { formatBytes } from '../../utils/format'
-import { checkArchive } from './content-utils'
+import { checkArchive } from '../../utils/server-content'
 
 interface ContentUploadFormProps {
   label: string

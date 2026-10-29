@@ -18,6 +18,40 @@ public interface IGameAdapter
     // The adapter-defined Compose service of a normalized configuration, or
     // null when the configuration cannot be read.
     string? GetService(string normalizedConfigurationJson);
+
+    // The game version the version declares (for example "1.21.1" or
+    // "latest"), or null when it declares none.
+    string? GetDeclaredGameVersion(string normalizedConfigurationJson);
+}
+
+// Administrative actions on a running game server (players, whitelist,
+// operators, messages) and its log. Every client value is validated here and
+// becomes one console argument; nothing reaches a shell.
+public interface IGameAdministrationAdapter : IGameAdapter
+{
+    ConsoleCommandPlan PlanKick(string normalizedConfigurationJson, string player, string? message);
+
+    // A broadcast when player is null, otherwise a private message.
+    ConsoleCommandPlan PlanMessage(string normalizedConfigurationJson, string? player, string message);
+
+    ConsoleCommandPlan PlanWhitelist(string normalizedConfigurationJson, WhitelistAction action, string? player);
+
+    ConsoleCommandPlan PlanOperator(string normalizedConfigurationJson, OperatorAction action, string player);
+
+    IReadOnlyList<string> WhitelistListArguments(string normalizedConfigurationJson);
+
+    // Null when the output cannot be interpreted.
+    IReadOnlyList<string>? ParseWhitelist(string output);
+
+    // Fixed arguments that print the operator list inside the game service.
+    IReadOnlyList<string>? OperatorListArguments(string normalizedConfigurationJson);
+
+    // Null when the output cannot be interpreted.
+    IReadOnlyList<GameOperator>? ParseOperators(string output);
+
+    // Interprets the console feedback of an action; Succeeded is null when the
+    // feedback is not recognized.
+    GameActionOutcome InterpretOutcome(string output);
 }
 
 // Live game data of a running server, read through the adapter's console.

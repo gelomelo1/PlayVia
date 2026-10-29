@@ -1,17 +1,22 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+  HostingMode,
   ServerDetailsDto,
   ServerFeatureDto,
+  ServerLiveStatisticsDto,
+  ServerSessionServerMessage,
 } from '../api/generated/models'
 import { MyServersDetailsPage } from './MyServersDetailsPage'
 
@@ -19,6 +24,7 @@ const id = '0199ef20-0000-7000-8000-0000000000aa'
 
 const hooks = vi.hoisted(() => ({
   details: vi.fn(),
+  statistics: vi.fn(),
   stop: vi.fn(),
   restart: vi.fn(),
 }))
@@ -34,34 +40,81 @@ const query = (data: unknown) => ({
   isFetching: false,
   dataUpdatedAt: Date.now(),
   errorUpdatedAt: 0,
+  refetch: vi.fn(),
+})
+
+const history = (metric: string, label: string, unit: string) => ({
+  metric,
+  label,
+  unit,
+  from: '2026-10-27T11:00:00Z',
+  to: '2026-10-28T11:00:00Z',
+  sampleIntervalSeconds: 300,
+  availability: 'available',
+  message: null,
+  points: [{ observedAt: '2026-10-28T10:00:00Z', value: 2 }],
 })
 
 vi.mock('../api/generated/server-management/server-management', () => ({
   useGetApiMyServersServerIdDetails: hooks.details,
+  useGetApiMyServersServerIdStatistics: hooks.statistics,
+  useGetApiMyServersServerIdResources: () =>
+    query({
+      capability: { availability: 'available', reason: null },
+      state: 'available',
+      cpuPercent: 12.5,
+      memoryUsageBytes: 512 * 1024 * 1024,
+      memoryLimitBytes: 2 * 1024 * 1024 * 1024,
+      memoryPercent: 25,
+      message: null,
+      observedAt: '2026-10-28T11:00:00Z',
+    }),
+  useGetApiMyServersServerIdMetricsHistory: (
+    _: string,
+    params: { metric: string },
+  ) =>
+    query(
+      params.metric === 'cpu-percent'
+        ? history('cpu-percent', 'CPU usage', '% of one CPU core')
+        : params.metric === 'memory-bytes'
+          ? history('memory-bytes', 'Memory usage', 'bytes')
+          : history('player-count', 'Players online', 'players'),
+    ),
+  useGetApiMyServersServerIdConfiguration: () =>
+    query({
+      revision: 3,
+      fields: [],
+      warning: null,
+      feature: feature('managed-configuration', 'available', null),
+      applyBehavior: 'Saving restarts the server.',
+      limitations: [],
+    }),
+  usePutApiMyServersServerIdConfiguration: () => mutation(),
+  useGetApiMyServersServerIdBackups: () =>
+    query({
+      isMock: true,
+      notice: 'Backups are not implemented yet.',
+      backups: [],
+    }),
   usePostApiMyServersServerIdRestart: () => mutation(hooks.restart),
   usePostApiMyServersServerIdOperationsOperationIdCancel: () => mutation(),
-  useGetApiMyServersServerIdMetrics: () => query(undefined),
-  useGetApiMyServersServerIdMods: () =>
-    query({
-      feature: feature(
-        'mod-management',
-        'unsupported',
-        'Vanilla servers do not load mods.',
-      ),
-      activeDirectory: null,
-      stagedDirectory: null,
-      active: [],
-      staged: [],
-      limits: {
-        maxArchiveBytes: 1000,
-        maxTotalUncompressedBytes: 1000,
-        maxEntryCount: 10,
-      },
-      listingError: null,
-    }),
+  useGetApiMyServersServerIdMods: () => query(undefined),
   usePostApiMyServersServerIdModsUploads: () => mutation(),
   usePostApiMyServersServerIdModsActivate: () => mutation(),
   usePostApiMyServersServerIdModsDeactivate: () => mutation(),
+  useGetApiMyServersServerIdWorlds: () => query(undefined),
+  usePostApiMyServersServerIdWorldsUploads: () => mutation(),
+  usePostApiMyServersServerIdWorldsActivate: () => mutation(),
+}))
+
+vi.mock('../api/generated/server-administration/server-administration', () => ({
+  usePostApiMyServersServerIdPlayersKick: () => mutation(),
+  usePostApiMyServersServerIdPlayersMessages: () => mutation(),
+  useGetApiMyServersServerIdWhitelist: () => query(undefined),
+  usePostApiMyServersServerIdWhitelist: () => mutation(),
+  useGetApiMyServersServerIdOperators: () => query(undefined),
+  usePostApiMyServersServerIdOperators: () => mutation(),
+  useGetApiMyServersServerIdLogs: () => query(undefined),
 }))
 
 vi.mock('../api/generated/my-servers/my-servers', () => ({
@@ -70,31 +123,68 @@ vi.mock('../api/generated/my-servers/my-servers', () => ({
   usePostApiMyServersServerIdStop: () => mutation(hooks.stop),
 }))
 
+/** A WebSocket the tests drive: they see what the page sends and push frames. */
+class FakeWebSocket {
+  static readonly OPEN = 1
+  static instances: FakeWebSocket[] = []
+  readyState = FakeWebSocket.OPEN
+  sent: unknown[] = []
+  onmessage: ((event: { data: string }) => void) | null = null
+  onclose: (() => void) | null = null
+  url: string
+  constructor(url: string) {
+    this.url = url
+    FakeWebSocket.instances.push(this)
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data))
+  }
+  close() {
+    this.readyState = 3
+  }
+  push(message: Partial<ServerSessionServerMessage>) {
+    act(() =>
+      this.onmessage?.({
+        data: JSON.stringify({ at: '2026-10-28T11:00:00Z', ...message }),
+      }),
+    )
+  }
+}
+
 function feature(
   key: string,
   availability: ServerFeatureDto['availability'],
   reason: string | null,
+  overrides: Partial<ServerFeatureDto> = {},
 ): ServerFeatureDto {
   return {
     key,
-    name: key,
-    description: '',
+    name: `Feature ${key}`,
+    description: `${key} description`,
     category: 'content',
+    kind: 'management',
+    displayOrder: 100,
+    implemented: true,
+    versionSupport: availability === 'available' ? 'verified' : 'notDeclared',
     availability,
     reason,
     unit: '',
     requiresRunningServer: false,
+    ...overrides,
   }
 }
 
-function details(): ServerDetailsDto {
+function details(
+  overrides: Partial<ServerDetailsDto> = {},
+  hostingMode: HostingMode = 'test',
+): ServerDetailsDto {
   return {
     server: {
       id,
       name: 'Alpha',
-      game: { id: 'g', name: 'Minecraft', coverImage: '' },
-      definition: { id: 'd', name: 'Sample', versionId: 'v', version: '1.0' },
-      hostingMode: 'test',
+      game: { id: 'g1', name: 'Minecraft', coverImage: '' },
+      definition: { id: 'd1', name: 'Sample', versionId: 'v1', version: '1.0' },
+      hostingMode,
       desiredState: 'running',
       runtimeState: 'running',
       status: 'running',
@@ -109,9 +199,9 @@ function details(): ServerDetailsDto {
       },
       monitoring: {
         container: {
-          availability: 'notRunning',
+          availability: 'available',
           message: null,
-          isRunning: null,
+          isRunning: true,
           health: null,
           cpuPercent: null,
           memoryUsageBytes: null,
@@ -119,12 +209,12 @@ function details(): ServerDetailsDto {
           observedAt: null,
         },
         game: {
-          availability: 'notRunning',
+          availability: 'available',
           message: null,
-          monitorType: null,
-          onlinePlayers: null,
-          maxPlayers: null,
-          version: null,
+          monitorType: 'minecraft-slp',
+          onlinePlayers: 3,
+          maxPlayers: 8,
+          version: '1.21.10',
           protocol: null,
           motd: null,
           responseTimeMs: null,
@@ -134,9 +224,9 @@ function details(): ServerDetailsDto {
       createdAt: '2026-10-28T10:00:00Z',
     },
     definition: {
-      id: 'd',
+      id: 'd1',
       name: 'Sample',
-      versionId: 'v',
+      versionId: 'v1',
       version: '1.0',
       publisherType: 'community',
       isOfficial: false,
@@ -147,13 +237,54 @@ function details(): ServerDetailsDto {
       status: 'available',
       featuresVerifiedAt: '2026-10-28T10:00:00Z',
     },
+    gameVersion: { reported: '1.21.10', declared: 'latest' },
+    connection: {
+      ipAddress: '127.0.0.1',
+      port: 55888,
+      address: '127.0.0.1:55888',
+      unavailableReason: null,
+      note: 'Reachable only from that machine.',
+    },
+    hosting: {
+      hostingMode,
+      provider: 'Local test runtime',
+      region: 'Local machine (development environment)',
+      instance: 'Local Docker runtime',
+      billing: {
+        available: false,
+        monthlyCost: null,
+        currency: null,
+        message: 'Not billed: test servers run locally.',
+      },
+    },
     features: [
+      feature('game-commands', 'available', null, {
+        kind: 'console',
+        displayOrder: 100,
+        name: 'Game server console',
+      }),
+      // Deliberately out of order: the page sorts by displayOrder.
       feature(
         'mod-management',
         'unsupported',
         'Vanilla servers do not load mods.',
+        {
+          displayOrder: 290,
+        },
+      ),
+      feature('player-kick', 'available', null, { displayOrder: 200 }),
+      feature(
+        'server-password',
+        'unsupported',
+        'Not implemented by the adapter.',
+        {
+          displayOrder: 210,
+          implemented: false,
+        },
       ),
     ],
+    containerTerminal: { availability: 'available', reason: null },
+    resourceMetrics: { availability: 'available', reason: null },
     actions: {
       canStart: false,
       canStop: true,
@@ -167,7 +298,39 @@ function details(): ServerDetailsDto {
     configurationRevision: 1,
     runningSince: '2026-10-28T10:00:00Z',
     generatedAt: '2026-10-28T11:00:00Z',
+    ...overrides,
   }
+}
+
+const statistics: ServerLiveStatisticsDto = {
+  generatedAt: '2026-10-28T11:00:00Z',
+  statistics: [
+    {
+      feature: feature('player-count', 'available', null, {
+        kind: 'query',
+        name: 'Current player count',
+        unit: 'players',
+      }),
+      state: 'available',
+      value: 3,
+      maximum: 8,
+      items: [],
+      message: null,
+      observedAt: null,
+    },
+    {
+      feature: feature('loaded-chunks', 'comingSoon', 'No data source.', {
+        kind: 'query',
+        name: 'Loaded chunks',
+      }),
+      state: 'unsupported',
+      value: null,
+      maximum: null,
+      items: [],
+      message: 'No data source.',
+      observedAt: null,
+    },
+  ],
 }
 
 function renderPage(path = `/my-servers/${id}`) {
@@ -185,12 +348,23 @@ function renderPage(path = `/my-servers/${id}`) {
   )
 }
 
+const rowLabels = (card: HTMLElement) =>
+  Array.from(
+    card.querySelectorAll('span.text-muted-foreground.flex-shrink-0'),
+  ).map((label) => label.textContent)
+
 describe('MyServersDetailsPage', () => {
   beforeEach(() => {
     hooks.details.mockReset()
+    hooks.statistics.mockReset().mockReturnValue(query(statistics))
     hooks.stop.mockReset().mockResolvedValue({})
+    FakeWebSocket.instances = []
+    vi.stubGlobal('WebSocket', FakeWebSocket)
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
 
   it('shows a skeleton while the server loads', () => {
     hooks.details.mockReturnValue({ ...query(undefined), isPending: true })
@@ -224,15 +398,277 @@ describe('MyServersDetailsPage', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 
-  it('warns about community definitions and explains unsupported features', () => {
-    hooks.details.mockReturnValue(query(details()))
-    renderPage(`/my-servers/${id}?tab=mods`)
+  it('always shows the six tabs in the fixed order', () => {
+    hooks.details.mockReturnValue(query(details({ features: [] })))
+    renderPage()
+    const tabs = within(screen.getByRole('tablist', { name: 'Server details' }))
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent)
+    expect(tabs).toEqual([
+      'General',
+      'Performance',
+      'Billing',
+      'Backup',
+      'Config',
+      'Management',
+    ])
+  })
 
-    expect(screen.getByText('Alpha')).toBeTruthy()
-    expect(screen.getByText('Community definition')).toBeTruthy()
-    expect(screen.getByText(/Vanilla servers do not load mods/)).toBeTruthy()
-    const upload = screen.getByLabelText(/Upload mods/) as HTMLInputElement
-    expect(upload.disabled).toBe(true)
+  it('shows the same card rows for every hosting mode, with explicit placeholders', () => {
+    hooks.details.mockReturnValue(query(details()))
+    const { unmount } = renderPage()
+    const cards = screen.getByTestId('server-info-cards')
+    const testLabels = rowLabels(cards)
+    expect(testLabels).toEqual([
+      'Name',
+      'Game',
+      'Version',
+      'Status',
+      'Created',
+      'Server Definition',
+      'Server Definition Version',
+      'IP Address',
+      'Port',
+      'Address',
+      'Provider',
+      'Region',
+      'Players',
+      'Uptime',
+      'Instance',
+      'Monthly Cost',
+    ])
+    expect(within(cards).getByText('127.0.0.1:55888')).toBeTruthy()
+    expect(within(cards).getByText('3 / 8')).toBeTruthy()
+    unmount()
+
+    const stopped = details(
+      {
+        connection: {
+          ipAddress: null,
+          port: null,
+          address: null,
+          unavailableReason: 'Not assigned: the server is not running.',
+          note: null,
+        },
+        hosting: {
+          hostingMode: 'byoc',
+          provider:
+            'Not known yet: the cloud provider integration is not implemented',
+          region:
+            'Not known yet: the cloud provider integration is not implemented',
+          instance:
+            'Not known yet: the cloud provider integration is not implemented',
+          billing: {
+            available: false,
+            monthlyCost: null,
+            currency: null,
+            message: 'Not available: no access to your cloud billing.',
+          },
+        },
+      },
+      'byoc',
+    )
+    stopped.server.uptimeSeconds = null
+    stopped.server.monitoring.game.availability = 'notRunning'
+    hooks.details.mockReturnValue(query(stopped))
+    renderPage()
+    const byoc = screen.getByTestId('server-info-cards')
+    expect(rowLabels(byoc)).toEqual(testLabels)
+    expect(within(byoc).getAllByText('Not assigned')).toHaveLength(2)
+    expect(
+      within(byoc).getByText('Not assigned: the server is not running.'),
+    ).toBeTruthy()
+    expect(within(byoc).getByText('Not running')).toBeTruthy()
+    expect(within(byoc).getByText('Not available')).toBeTruthy()
+  })
+
+  it('links the exact server definition and version', () => {
+    hooks.details.mockReturnValue(query(details()))
+    renderPage()
+    expect(
+      screen.getByRole('link', { name: 'Sample' }).getAttribute('href'),
+    ).toBe('/games/g1/server-definitions/d1')
+    expect(screen.getByRole('link', { name: '1.0' }).getAttribute('href')).toBe(
+      '/games/g1/server-definitions/d1#version-v1',
+    )
+  })
+
+  it('renders the backend statistics in a full-width Live Game Statistics card', () => {
+    hooks.details.mockReturnValue(query(details()))
+    renderPage()
+    const card = screen.getByTestId('live-game-statistics')
+    expect(within(card).getByText('Live Game Statistics')).toBeTruthy()
+    expect(
+      within(card).getByTestId('statistic-player-count').textContent,
+    ).toContain('3 / 8')
+    expect(
+      within(card).getByTestId('statistic-loaded-chunks').textContent,
+    ).toContain('Not supported')
+    // Outside the three-column grid, so it spans the full width.
+    expect(screen.getByTestId('server-info-cards').contains(card)).toBe(false)
+  })
+
+  it('renders every management feature as an accordion in registry order', () => {
+    hooks.details.mockReturnValue(query(details()))
+    renderPage(`/my-servers/${id}?tab=management&section=managed`)
+    const accordions = within(screen.getByTestId('managed-config'))
+      .getAllByRole('button', { expanded: undefined })
+      .filter((button) => button.hasAttribute('aria-expanded'))
+    expect(accordions.map((button) => button.textContent)).toEqual([
+      expect.stringContaining('Feature player-kick'),
+      expect.stringContaining('Feature server-password'),
+      expect.stringContaining('Feature mod-management'),
+    ])
+    // Supported features start expanded with their controls.
+    expect(accordions[0].getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Kick' })).toBeTruthy()
+    // Unsupported features start collapsed and explain themselves when opened.
+    expect(accordions[1].getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/Not implemented by the adapter/)).toBeNull()
+    fireEvent.click(accordions[1])
+    expect(screen.getByText(/Not implemented by the adapter/)).toBeTruthy()
+    expect(screen.getByText('Not implemented')).toBeTruthy()
+    expect(accordions[2].getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('offers the container CLI independently of the game adapter', () => {
+    hooks.details.mockReturnValue(
+      query(details({ adapter: null, features: [] })),
+    )
+    renderPage(`/my-servers/${id}?tab=management`)
+    const subtabs = within(screen.getByRole('tablist', { name: 'Management' }))
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent)
+    expect(subtabs).toEqual([
+      'Command Line CLI',
+      'Game Server Console',
+      'Managed Config',
+    ])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }))
+    const socket = FakeWebSocket.instances[0]
+    expect(socket.url).toContain(`/api/my-servers/${id}/terminal/session`)
+    socket.push({ event: 'ready', sessionId: 's1', service: 'minecraft' })
+    socket.push({
+      event: 'output',
+      data: 'total 4\n$ ',
+      stream: 'standardOutput',
+    })
+    expect(screen.getByText(/total 4/)).toBeTruthy()
+
+    const input = screen.getByLabelText('Shell input')
+    fireEvent.change(input, { target: { value: 'ls' } })
+    fireEvent.submit(input)
+    expect(socket.sent).toEqual([{ action: 'input', data: 'ls\n' }])
+  })
+
+  it('keeps the CLI subtab and explains an unavailable runtime', () => {
+    hooks.details.mockReturnValue(
+      query(
+        details({
+          containerTerminal: {
+            availability: 'unavailable',
+            reason: 'Start the server to use this.',
+          },
+        }),
+      ),
+    )
+    renderPage(`/my-servers/${id}?tab=management`)
+    expect(screen.getByText('Start the server to use this.')).toBeTruthy()
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Open terminal',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
+  it('enables the game console only for an available feature and streams results', async () => {
+    hooks.details.mockReturnValue(
+      query(
+        details({
+          features: [
+            feature(
+              'game-commands',
+              'unsupported',
+              'This version does not declare it.',
+              {
+                kind: 'console',
+              },
+            ),
+          ],
+        }),
+      ),
+    )
+    const { unmount } = renderPage(
+      `/my-servers/${id}?tab=management&section=console`,
+    )
+    expect(screen.getByText(/This version does not declare it/)).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Game command') as HTMLInputElement).disabled,
+    ).toBe(true)
+    expect(FakeWebSocket.instances).toHaveLength(0)
+    unmount()
+
+    hooks.details.mockReturnValue(query(details()))
+    renderPage(`/my-servers/${id}?tab=management&section=console`)
+    const socket = FakeWebSocket.instances[0]
+    expect(socket.url).toContain(`/api/my-servers/${id}/console/session`)
+    socket.push({ event: 'ready', logStreaming: true })
+    socket.push({ event: 'log', data: '[INFO]: Steve joined the game' })
+
+    const input = screen.getByLabelText('Game command')
+    await waitFor(() =>
+      expect((input as HTMLInputElement).disabled).toBe(false),
+    )
+    fireEvent.change(input, { target: { value: 'list' } })
+    fireEvent.submit(input)
+    const sent = socket.sent[0] as { commandId: number }
+    expect(socket.sent[0]).toEqual({
+      action: 'command',
+      command: 'list',
+      commandId: expect.any(Number),
+    })
+    socket.push({
+      event: 'result',
+      commandId: sent.commandId,
+      command: 'list',
+      data: 'There are 1 of a max of 8 players online: Steve',
+    })
+    expect(screen.getByText('[INFO]: Steve joined the game')).toBeTruthy()
+    expect(screen.getByText(/There are 1 of a max of 8/)).toBeTruthy()
+  })
+
+  it('keeps the definition configuration on the Config tab', () => {
+    hooks.details.mockReturnValue(query(details()))
+    renderPage(`/my-servers/${id}?tab=config`)
+    expect(screen.getByText('Server configuration')).toBeTruthy()
+    expect(screen.queryByTestId('managed-config')).toBeNull()
+  })
+
+  it('shows current resource usage and three 24-hour charts', () => {
+    hooks.details.mockReturnValue(query(details()))
+    renderPage(`/my-servers/${id}?tab=performance`)
+    expect(screen.getByTestId('current-cpu').textContent).toContain('12.5 %')
+    expect(screen.getByTestId('current-ram').textContent).toContain('512 MiB')
+    expect(screen.getByTestId('current-ram').textContent).toContain('25.0 %')
+    for (const metric of ['player-count', 'cpu-percent', 'memory-bytes']) {
+      expect(
+        screen.getByTestId(`history-${metric}`).querySelector('svg'),
+      ).toBeTruthy()
+    }
+  })
+
+  it('explains billing and labels backups as a mock', () => {
+    hooks.details.mockReturnValue(query(details()))
+    const { unmount } = renderPage(`/my-servers/${id}?tab=billing`)
+    expect(
+      screen.getByText('Not billed: test servers run locally.'),
+    ).toBeTruthy()
+    unmount()
+    renderPage(`/my-servers/${id}?tab=backup`)
+    expect(screen.getByText('Backups are a mock')).toBeTruthy()
   })
 
   it('confirms a stop before sending it with the chosen mode', async () => {

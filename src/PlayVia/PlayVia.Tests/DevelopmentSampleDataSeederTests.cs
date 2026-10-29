@@ -38,7 +38,7 @@ public sealed class DevelopmentSampleDataSeederTests
         await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
 
         // Each sample went through the real smoke-test stage exactly once.
-        Assert.Equal(["start", "wait", "remove", "start", "wait", "remove"], host.Runtime.Calls);
+        Assert.Equal(["start", "wait", "remove", "start", "wait", "remove", "start", "wait", "remove"], host.Runtime.Calls);
         Assert.Equal(blobsAfterFirstRun, host.PublishedBlobs().Count);
 
         var game = await database.Games.SingleAsync(
@@ -53,7 +53,8 @@ public sealed class DevelopmentSampleDataSeederTests
         Assert.Equal(ServerDefinitionStatus.Published, definition.Status);
 
         Assert.Equal(
-            [DevelopmentSampleDataSeeder.SampleVersion, DevelopmentSampleDataSeeder.FabricSampleVersion],
+            [DevelopmentSampleDataSeeder.SampleVersion, DevelopmentSampleDataSeeder.FabricSampleVersion,
+             DevelopmentSampleDataSeeder.ManagedSampleVersion],
             definition.Versions.Select(item => item.Version).Order());
         var version = definition.Versions.Single(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         Assert.Equal(ServerDefinitionVersionStatus.Published, version.Status);
@@ -81,6 +82,7 @@ public sealed class DevelopmentSampleDataSeederTests
             .ToListAsync();
         var file = Assert.Single(files);
         Assert.Equal("docker-compose.yml", file.Path);
+        // The managed sample reuses the Vanilla package, so its content is stored once.
         Assert.Equal(2, host.PublishedBlobs().Count);
         Assert.Equal(2, await database.Artifacts.CountAsync());
 
@@ -109,9 +111,17 @@ public sealed class DevelopmentSampleDataSeederTests
             Assert.Equal("minecraft", item.GameAdapter!.Key);
             Assert.NotNull(item.FeaturesVerifiedAt);
             Assert.All(item.Features, feature => Assert.Equal(FeatureVerification.Verified, feature.Verification));
-            // Features without a real implementation are never declared.
-            Assert.DoesNotContain(item.Features, feature => feature.AdapterFeature.Key is "loaded-chunks" or "container-cli");
+            // Features without a real implementation or data source are never declared.
+            Assert.DoesNotContain(item.Features, feature => feature.AdapterFeature.Key is
+                "loaded-chunks" or "server-password" or "motd" or "max-players");
         });
+
+        // The managed sample declares every administration feature its runtime supports.
+        var managed = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.ManagedSampleVersion);
+        Assert.Superset(
+            new HashSet<string> { "game-commands", "player-kick", "whitelist", "server-logs", "player-messages", "operators" },
+            managed.Features.Select(feature => feature.AdapterFeature.Key).ToHashSet());
+        Assert.DoesNotContain(managed.Features, feature => feature.AdapterFeature.Key == "mod-management");
 
         var vanilla = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         var fabric = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.FabricSampleVersion);
@@ -182,9 +192,9 @@ public sealed class DevelopmentSampleDataSeederTests
 
         await DevelopmentSampleDataSeeder.ResetAsync(scope.ServiceProvider);
 
-        Assert.Equal(2, await database.ServerDefinitionVersions.CountAsync());
-        Assert.Equal(2, await database.ServerDefinitionVersionFiles.CountAsync());
-        Assert.Equal(12, host.Runtime.Calls.Count);
+        Assert.Equal(3, await database.ServerDefinitionVersions.CountAsync());
+        Assert.Equal(3, await database.ServerDefinitionVersionFiles.CountAsync());
+        Assert.Equal(18, host.Runtime.Calls.Count);
     }
 
     [Fact]
@@ -207,6 +217,6 @@ public sealed class DevelopmentSampleDataSeederTests
         var current = await database.ServerDefinitionVersions.SingleAsync(
             item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         Assert.NotEqual(legacyId, current.Id);
-        Assert.Equal(2, await database.ServerDefinitionVersionFiles.CountAsync());
+        Assert.Equal(3, await database.ServerDefinitionVersionFiles.CountAsync());
     }
 }

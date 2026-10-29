@@ -13,9 +13,12 @@ namespace PlayVia.Application.Services.Adapters.Minecraft;
 // itzg/minecraft-server image: TYPE, VERSION, ENABLE_RCON, LEVEL, UID, GID),
 // derives the trusted folder layout, and delegates each capability to its
 // own feature implementation.
-public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContentAdapter
+public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContentAdapter, IGameAdministrationAdapter
 {
     public const string ItzgDataDirectory = "/data";
+
+    // Chat and kick messages; Minecraft limits a command line to 256 characters.
+    public const int MaxMessageLength = 200;
 
     [GeneratedRegex(@"^(?:docker\.io/)?itzg/minecraft-server(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$", RegexOptions.CultureInvariant)]
     private static partial Regex ItzgImagePattern();
@@ -48,7 +51,8 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
         [
             playerCount, playerList, .. metrics, new MinecraftLoadedChunksFeature(),
             new MinecraftPlayerHistoryFeature(playerCount), new MinecraftGracefulShutdownFeature(),
-            new MinecraftGameCommandsFeature(), new MinecraftContainerCommandsFeature(),
+            new MinecraftGameCommandsFeature(), new MinecraftPlayerKickFeature(), new MinecraftWhitelistFeature(),
+            new MinecraftServerLogsFeature(), new MinecraftPlayerMessagesFeature(), new MinecraftOperatorsFeature(),
             new MinecraftManagedConfigurationFeature(), new MinecraftModManagementFeature(),
             new MinecraftWorldManagementFeature()
         ];
@@ -80,6 +84,9 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
 
     public string? GetService(string normalizedConfigurationJson) =>
         MinecraftRuntime.Load(normalizedConfigurationJson)?.Service;
+
+    public string? GetDeclaredGameVersion(string normalizedConfigurationJson) =>
+        MinecraftRuntime.Load(normalizedConfigurationJson)?.GameVersion;
 
     // Evaluates every implemented feature, for tests and diagnostics.
     public IReadOnlyList<FeatureEvaluation> EvaluateAll(MinecraftRuntime runtime) =>
@@ -241,6 +248,88 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
         MinecraftRuntime.Load(normalizedConfigurationJson) is { HasConsole: true }
             ? MinecraftRuntime.ConsoleArguments("say " + message)
             : null;
+
+    public ConsoleCommandPlan PlanKick(string normalizedConfigurationJson, string player, string? message)
+    {
+        if (RejectPlayer(player) is { } rejected)
+        {
+            return rejected;
+        }
+
+        var reason = message?.Trim() ?? string.Empty;
+        return reason.Length == 0
+            ? Plan($"kick {player}")
+            : RejectText(reason, "kick_message_invalid") ?? Plan($"kick {player} {reason}");
+    }
+
+    public ConsoleCommandPlan PlanMessage(string normalizedConfigurationJson, string? player, string message)
+    {
+        var text = message?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+        {
+            return Reject("message_required", "Enter a message.");
+        }
+
+        if (RejectText(text, "message_invalid") is { } rejected)
+        {
+            return rejected;
+        }
+
+        if (player is null)
+        {
+            return Plan($"say {text}");
+        }
+
+        return RejectPlayer(player) ?? Plan($"tell {player} {text}");
+    }
+
+    public ConsoleCommandPlan PlanWhitelist(string normalizedConfigurationJson, WhitelistAction action, string? player) =>
+        action switch
+        {
+            WhitelistAction.Enable => Plan("whitelist on"),
+            WhitelistAction.Disable => Plan("whitelist off"),
+            WhitelistAction.Add => RejectPlayer(player) ?? Plan($"whitelist add {player}"),
+            WhitelistAction.Remove => RejectPlayer(player) ?? Plan($"whitelist remove {player}"),
+            _ => Reject("whitelist_action_invalid", "The whitelist action is invalid.")
+        };
+
+    public ConsoleCommandPlan PlanOperator(string normalizedConfigurationJson, OperatorAction action, string player) =>
+        RejectPlayer(player) ?? action switch
+        {
+            OperatorAction.Grant => Plan($"op {player}"),
+            OperatorAction.Revoke => Plan($"deop {player}"),
+            _ => Reject("operator_action_invalid", "The operator action is invalid.")
+        };
+
+    public IReadOnlyList<string> WhitelistListArguments(string normalizedConfigurationJson) =>
+        MinecraftRuntime.ConsoleArguments("whitelist list");
+
+    public IReadOnlyList<string>? ParseWhitelist(string output) => MinecraftConsoleParser.ParseWhitelist(output);
+
+    public IReadOnlyList<string>? OperatorListArguments(string normalizedConfigurationJson) =>
+        MinecraftRuntime.Load(normalizedConfigurationJson) is { Layout: { } layout }
+            ? ["cat", layout.DataDirectory + "/ops.json"]
+            : null;
+
+    public IReadOnlyList<GameOperator>? ParseOperators(string output) => MinecraftConsoleParser.ParseOperators(output);
+
+    public GameActionOutcome InterpretOutcome(string output) => MinecraftConsoleParser.InterpretOutcome(output);
+
+    private static ConsoleCommandPlan Plan(string command) => new(MinecraftRuntime.ConsoleArguments(command), null, null);
+
+    private static ConsoleCommandPlan Reject(string code, string message) => new(null, code, message);
+
+    private static ConsoleCommandPlan? RejectPlayer(string? player) =>
+        MinecraftConsoleParser.IsValidPlayerName(player)
+            ? null
+            : Reject("player_invalid", "Player names have 1-16 letters, digits or underscores.");
+
+    private static ConsoleCommandPlan? RejectText(string text, string code) =>
+        text.Length > MaxMessageLength
+            ? Reject(code, $"Messages may have at most {MaxMessageLength} characters.")
+            : text.Any(char.IsControl) || text.Contains('§')
+                ? Reject(code, "Messages must be a single line without control or formatting characters.")
+                : null;
 
     public ContentLayout? GetLayout(string normalizedConfigurationJson) =>
         MinecraftRuntime.Load(normalizedConfigurationJson) is { Layout: { } layout } runtime

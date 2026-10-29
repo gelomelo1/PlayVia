@@ -1,6 +1,4 @@
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using PlayVia.Application.Dtos.Adapters;
 using PlayVia.Application.Dtos.Servers;
@@ -17,7 +15,7 @@ namespace PlayVia.Application.Services;
 // re-evaluates its capabilities, so frontend visibility is never the only
 // guard. Metrics are read from the running server or PlayVia's recorded
 // observations; nothing is estimated or filled in.
-public sealed partial class ServerManagementService(
+public sealed class ServerManagementService(
     IServerManagementRepository repository,
     IServerLifecycleService lifecycle,
     IServerLifecycleRepository lifecycleRepository,
@@ -34,11 +32,7 @@ public sealed partial class ServerManagementService(
     TimeProvider timeProvider,
     ILogger<ServerManagementService> logger) : IServerManagementService
 {
-    public const string PlayerCountMetric = "player-count";
     public const int MaxHistoryHours = 168;
-
-    [GeneratedRegex("§.", RegexOptions.CultureInvariant)]
-    private static partial Regex FormattingCodePattern();
 
     public async Task<ServerDetailsDto?> GetDetailsAsync(
         Guid ownerUserId,
@@ -53,12 +47,12 @@ public sealed partial class ServerManagementService(
 
         var card = context.Card;
         var games = await metadata.GetAsync([(card.GameExternalProvider, card.GameExternalId)], cancellationToken);
-        var snapshots = await monitoring.GetSnapshotsAsync([MonitorRequest(context)], cancellationToken);
+        var snapshot = (await monitoring.GetSnapshotsAsync([MonitorRequest(context)], cancellationToken))[card.Id];
         var now = timeProvider.GetUtcNow();
         var server = MyServersMappings.ToCard(
             card,
             games.GetValueOrDefault((card.GameExternalProvider, card.GameExternalId)),
-            snapshots[card.Id],
+            snapshot,
             now);
 
         var features = capabilities.Evaluate(context);
@@ -69,6 +63,9 @@ public sealed partial class ServerManagementService(
         var cancellable = current is not null && current.CancellationRequestedAt is null &&
             (current.Status == ServerOperationStatus.Pending ||
              current.Status == ServerOperationStatus.Running && current.Stage == ServerOperationStage.WarningPlayers);
+        var declaredVersion = context.Adapter is { } registered && context.AdapterConfigurationJson is { } json
+            ? adapters.Find(registered.Key)?.GetDeclaredGameVersion(json)
+            : null;
 
         return new ServerDetailsDto(
             server,
@@ -82,7 +79,14 @@ public sealed partial class ServerManagementService(
             context.Adapter is { } adapter
                 ? new ServerAdapterDto(adapter.Key, adapter.Name, adapter.Status, context.FeaturesVerifiedAt)
                 : null,
+            new ServerGameVersionDto(
+                snapshot.Game.Availability == MonitoringAvailability.Available ? snapshot.Game.Version : null,
+                declaredVersion),
+            ServerHostingMappings.Connection(card.HostingMode, server.Status, Readiness(context), snapshot.Container),
+            ServerHostingMappings.Describe(card.HostingMode, context.HostingProviderName),
             features,
+            capabilities.EvaluateRuntime(context, requiresRunning: true),
+            capabilities.EvaluateRuntime(context, requiresRunning: false),
             new ServerManagementActionsDto(
                 server.Actions.CanStart,
                 server.Actions.CanStop,
@@ -100,52 +104,64 @@ public sealed partial class ServerManagementService(
             now);
     }
 
-    public async Task<ServerMetricsDto> GetMetricsAsync(
+    public async Task<ServerLiveStatisticsDto> GetStatisticsAsync(
         Guid ownerUserId,
         Guid serverId,
         CancellationToken cancellationToken)
     {
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
         var key = $"{context.Card.RuntimeState}|{context.Card.RuntimeId}|{context.Card.ServerDefinitionVersionId}";
-        return await metricsCache.GetOrAddAsync(serverId, key, () => ReadMetricsAsync(context));
+        return await metricsCache.GetOrAddAsync(serverId, key, () => ReadStatisticsAsync(context), cancellationToken);
     }
 
     // Not bound to one caller's cancellation: the result is shared through the cache.
-    private async Task<ServerMetricsDto> ReadMetricsAsync(ServerManagementContext context)
+    private async Task<ServerLiveStatisticsDto> ReadStatisticsAsync(ServerManagementContext context)
     {
         using var timeout = new CancellationTokenSource(options.ConsoleCommandTimeout * 3);
         var cancellationToken = timeout.Token;
         var running = context.Card.RuntimeState == ServerRuntimeState.Running;
-        var registered = context.Adapter?.Features ??
-            context.GameAdapters.SelectMany(item => item.Features).DistinctBy(item => item.Key).ToArray();
-        var metricFeatures = registered
-            .Where(item => item.Category == FeatureCategory.Metrics && item.Key != FeatureKeys.PlayerHistory)
-            .ToArray();
 
-        var evaluations = metricFeatures.ToDictionary(item => item.Key, item => capabilities.Evaluate(context, item.Key));
-        var available = evaluations.Values
+        // Every query-type feature the registry knows for this server, in its order.
+        var queries = capabilities.Evaluate(context).Where(item => item.Kind == FeatureKind.Query).ToArray();
+        var available = queries
             .Where(item => item.Availability == FeatureAvailability.Available)
             .Select(item => item.Key)
             .ToHashSet(StringComparer.Ordinal);
 
-        var readings = new Dictionary<string, MetricReading>(StringComparer.Ordinal);
-        if (available.Contains(FeatureKeys.PlayerCount))
+        var readings = new Dictionary<string, ServerStatisticDto>(StringComparer.Ordinal);
+        ServerStatisticDto Reading(ServerFeatureDto feature, MetricState state, double? value, string? message,
+            DateTimeOffset? observedAt, double? maximum = null, IReadOnlyList<string>? items = null) =>
+            new(feature, state, value, maximum, items ?? [], message, observedAt);
+
+        foreach (var feature in queries.Where(item => available.Contains(item.Key)))
         {
-            var snapshot = (await monitoring.GetSnapshotsAsync([MonitorRequest(context)], cancellationToken))[context.Card.Id].Game;
-            readings[FeatureKeys.PlayerCount] = snapshot.Availability == MonitoringAvailability.Available &&
-                                                snapshot.OnlinePlayers is { } online
-                ? new MetricReading(FeatureKeys.PlayerCount, MetricState.Available, online,
-                    snapshot.MaxPlayers is { } max ? $"of {max} slots" : null, snapshot.ObservedAt)
-                : new MetricReading(FeatureKeys.PlayerCount, MetricState.Unavailable, null,
-                    snapshot.Message ?? "The player count could not be read.", snapshot.ObservedAt);
+            switch (feature.Key)
+            {
+                case FeatureKeys.PlayerCount:
+                    var snapshot = (await monitoring.GetSnapshotsAsync([MonitorRequest(context)], cancellationToken))[context.Card.Id].Game;
+                    readings[feature.Key] = snapshot.Availability == MonitoringAvailability.Available &&
+                                            snapshot.OnlinePlayers is { } online
+                        ? Reading(feature, MetricState.Available, online, null, snapshot.ObservedAt, snapshot.MaxPlayers)
+                        : Reading(feature, MetricState.Unavailable, null,
+                            snapshot.Message ?? "The player count could not be read.", snapshot.ObservedAt);
+                    break;
+                case FeatureKeys.PlayerHistory:
+                    var latest = await repository.GetLatestMetricSampleAsync(
+                        context.Card.Id, ServerMetrics.PlayerCount, cancellationToken);
+                    var interval = $"PlayVia records the player count about every {(int)options.MetricSampleInterval.TotalMinutes} minutes while the server runs; the chart is on the Performance tab.";
+                    readings[feature.Key] = latest is null
+                        ? Reading(feature, MetricState.Unavailable, null, "Nothing recorded yet. " + interval, null)
+                        : Reading(feature, MetricState.Available, latest.Value, "Latest recorded value. " + interval, latest.ObservedAt);
+                    break;
+            }
         }
 
         var console = Console(context);
         var runtimeAdapter = RuntimeAdapter(context);
-        PlayerListReading? players = null;
         if (console is not null && runtimeAdapter is not null)
         {
-            var consoleMetrics = available.Where(key => key != FeatureKeys.PlayerCount).ToHashSet(StringComparer.Ordinal);
+            var consoleMetrics = available.Where(key => !readings.ContainsKey(key) && key != FeatureKeys.PlayerList)
+                .ToHashSet(StringComparer.Ordinal);
             if (consoleMetrics.Count > 0)
             {
                 foreach (var reading in await runtimeAdapter.ReadMetricsAsync(
@@ -153,50 +169,76 @@ public sealed partial class ServerManagementService(
                 {
                     if (consoleMetrics.Contains(reading.Key))
                     {
-                        readings[reading.Key] = reading;
+                        readings[reading.Key] = Reading(
+                            queries.Single(item => item.Key == reading.Key),
+                            reading.State, reading.Value, reading.Message, reading.ObservedAt);
                     }
                 }
             }
 
-            if (capabilities.IsAvailable(context, FeatureKeys.PlayerList))
+            if (available.Contains(FeatureKeys.PlayerList))
             {
-                players = await runtimeAdapter.ReadPlayersAsync(context.AdapterConfigurationJson!, console, cancellationToken);
+                var players = await runtimeAdapter.ReadPlayersAsync(context.AdapterConfigurationJson!, console, cancellationToken);
+                readings[FeatureKeys.PlayerList] = Reading(
+                    queries.Single(item => item.Key == FeatureKeys.PlayerList),
+                    players.State,
+                    players.State == MetricState.Available ? players.Names.Count : null,
+                    players.State == MetricState.Available && players.Names.Count == 0 ? "Nobody is online." : players.Message,
+                    timeProvider.GetUtcNow(),
+                    players.MaxPlayers,
+                    players.Names);
             }
         }
 
-        var metrics = metricFeatures
-            .Select(feature =>
+        var statistics = queries
+            .Select(feature => readings.GetValueOrDefault(feature.Key) ?? feature.Availability switch
             {
-                var evaluation = evaluations[feature.Key];
-                var reading = readings.GetValueOrDefault(feature.Key) ?? (evaluation.Availability switch
-                {
-                    FeatureAvailability.Available => new MetricReading(feature.Key, MetricState.Unavailable, null,
-                        "The value could not be read.", null),
-                    FeatureAvailability.Unavailable when !running =>
-                        new MetricReading(feature.Key, MetricState.NotRunning, null, "The server is not running.", null),
-                    FeatureAvailability.Unavailable =>
-                        new MetricReading(feature.Key, MetricState.Unavailable, null, evaluation.Reason, null),
-                    _ => new MetricReading(feature.Key, MetricState.Unsupported, null, evaluation.Reason, null)
-                });
-                return new ServerMetricDto(
-                    feature.Key, feature.Name, feature.Unit, reading.State, reading.Value, reading.Message, reading.ObservedAt);
+                FeatureAvailability.Available => Reading(feature, MetricState.Unavailable, null, "The value could not be read.", null),
+                FeatureAvailability.Unavailable when !running =>
+                    Reading(feature, MetricState.NotRunning, null, "The server is not running.", null),
+                FeatureAvailability.Unavailable => Reading(feature, MetricState.Unavailable, null, feature.Reason, null),
+                _ => Reading(feature, MetricState.Unsupported, null, feature.Reason, null)
             })
             .ToArray();
 
-        var count = readings.GetValueOrDefault(FeatureKeys.PlayerCount);
-        var playerList = capabilities.Evaluate(context, FeatureKeys.PlayerList);
-        var playersDto = players is not null
-            ? new ServerPlayersDto(players.State, players.OnlinePlayers ?? (int?)count?.Value,
-                players.MaxPlayers, players.Names, true, players.Message)
-            : new ServerPlayersDto(
-                count?.State ?? (running ? MetricState.Unsupported : MetricState.NotRunning),
-                count?.Value is { } value ? (int)value : null,
-                null,
-                [],
-                false,
-                playerList.Reason);
+        return new ServerLiveStatisticsDto(statistics, timeProvider.GetUtcNow());
+    }
 
-        return new ServerMetricsDto(metrics, playersDto, timeProvider.GetUtcNow());
+    public async Task<ServerResourceUsageDto> GetResourceUsageAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        CancellationToken cancellationToken)
+    {
+        var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
+        var capability = capabilities.EvaluateRuntime(context, requiresRunning: true);
+        if (capability.Availability != FeatureAvailability.Available)
+        {
+            var state = context.Card.RuntimeState == ServerRuntimeState.Running ? MetricState.Unsupported : MetricState.NotRunning;
+            return new ServerResourceUsageDto(capability, state, null, null, null, null,
+                state == MetricState.NotRunning ? "The server is not running, so its containers use no resources." : capability.Reason,
+                null);
+        }
+
+        var container = (await monitoring.GetSnapshotsAsync([MonitorRequest(context)], cancellationToken))[context.Card.Id].Container;
+        var usage = container.Observation?.Usage;
+        if (container.Availability != MonitoringAvailability.Available || usage is null ||
+            usage.CpuPercent is null && usage.MemoryUsageBytes is null)
+        {
+            return new ServerResourceUsageDto(capability, MetricState.Unavailable, null, null, null, null,
+                container.Message ?? "The runtime did not report resource usage.", container.ObservedAt);
+        }
+
+        return new ServerResourceUsageDto(
+            capability,
+            MetricState.Available,
+            usage.CpuPercent,
+            usage.MemoryUsageBytes,
+            usage.MemoryLimitBytes,
+            usage.MemoryUsageBytes is { } used && usage.MemoryLimitBytes is > 0 and var limit
+                ? Math.Round(100.0 * used / limit, 2)
+                : null,
+            null,
+            container.ObservedAt);
     }
 
     public async Task<ServerMetricHistoryDto> GetHistoryAsync(
@@ -206,9 +248,10 @@ public sealed partial class ServerManagementService(
         int hours,
         CancellationToken cancellationToken)
     {
-        if (metric != PlayerCountMetric)
+        if (metric is null || !ServerMetrics.All.TryGetValue(metric, out var descriptor))
         {
-            throw Invalid("metric_not_supported", "Only the player-count history is recorded.", "metric");
+            throw Invalid("metric_not_supported",
+                $"Recorded metrics are: {string.Join(", ", ServerMetrics.All.Keys)}.", "metric");
         }
 
         if (hours is < 1 or > MaxHistoryHours)
@@ -217,24 +260,38 @@ public sealed partial class ServerManagementService(
         }
 
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
-        var feature = capabilities.Evaluate(context, FeatureKeys.PlayerHistory);
+        // The player count is an adapter feature; CPU and memory come from the runtime.
+        FeatureAvailability availability;
+        string? reason;
+        if (metric == ServerMetrics.PlayerCount)
+        {
+            var feature = capabilities.Evaluate(context, FeatureKeys.PlayerHistory);
+            (availability, reason) = (feature.Availability, feature.Reason);
+        }
+        else
+        {
+            var runtime = capabilities.EvaluateRuntime(context, requiresRunning: false);
+            (availability, reason) = (runtime.Availability, runtime.Reason);
+        }
+
         var to = timeProvider.GetUtcNow();
         var from = to.AddHours(-hours);
-        var points = feature.Availability is FeatureAvailability.Available or FeatureAvailability.Unavailable
+        // Recorded samples stay visible while the feature is only temporarily unusable.
+        var points = availability is FeatureAvailability.Available or FeatureAvailability.Unavailable
             ? await repository.GetMetricSamplesAsync(serverId, metric, from, to, cancellationToken)
             : [];
 
         return new ServerMetricHistoryDto(
             metric,
-            "Players online",
-            "players",
+            descriptor.Label,
+            descriptor.Unit,
             from,
             to,
-            (int)options.PlayerHistoryInterval.TotalSeconds,
-            feature.Availability,
-            feature.Availability == FeatureAvailability.Available
+            (int)options.MetricSampleInterval.TotalSeconds,
+            availability,
+            availability == FeatureAvailability.Available
                 ? points.Count == 0 ? "No observations were recorded in this range yet. Samples are recorded while the server runs." : null
-                : feature.Reason,
+                : reason,
             points);
     }
 
@@ -273,7 +330,7 @@ public sealed partial class ServerManagementService(
             throw new ServerRequestException(ServerRequestFailureKind.Unavailable, "console_unavailable", exception.Message);
         }
 
-        var clean = Sanitize(output);
+        var clean = ConsoleOutputSanitizer.Sanitize(output, options.MaxConsoleOutputCharacters);
         var truncated = clean.Length >= options.MaxConsoleOutputCharacters;
         return new ConsoleCommandResultDto(
             plan.Arguments![^1],
@@ -429,6 +486,9 @@ public sealed partial class ServerManagementService(
         await repository.GetContextAsync(ownerUserId, serverId, cancellationToken)
         ?? throw ServerRequestException.NotFound("Server");
 
+    private ServerReadiness Readiness(ServerManagementContext context) =>
+        ServerReadiness.From(monitorRegistry.Parse(context.Card.MonitoringConfigurationJson).Configuration);
+
     private ServerMonitorRequest MonitorRequest(ServerManagementContext context) =>
         new(
             context.Card.Id,
@@ -454,35 +514,10 @@ public sealed partial class ServerManagementService(
         var card = context.Card;
         return new ServerGameConsole(
             strategies.Resolve(card.HostingMode),
-            new ServerRuntimeReference(
-                card.Id,
-                card.HostingMode,
-                card.RuntimeId,
-                ServerReadiness.From(monitorRegistry.Parse(card.MonitoringConfigurationJson).Configuration)),
+            new ServerRuntimeReference(card.Id, card.HostingMode, card.RuntimeId, Readiness(context)),
             service,
             options,
             logger);
-    }
-
-    // Removes formatting codes and control characters other than line breaks.
-    private string Sanitize(string output)
-    {
-        var text = FormattingCodePattern().Replace(output, string.Empty);
-        var builder = new StringBuilder(Math.Min(text.Length, options.MaxConsoleOutputCharacters));
-        foreach (var character in text)
-        {
-            if (builder.Length >= options.MaxConsoleOutputCharacters)
-            {
-                break;
-            }
-
-            if (character == '\n' || !char.IsControl(character))
-            {
-                builder.Append(character);
-            }
-        }
-
-        return builder.ToString().TrimEnd();
     }
 
     private static ServerFeatureDto? Find(IReadOnlyList<ServerFeatureDto> features, string key) =>

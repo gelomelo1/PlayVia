@@ -32,6 +32,8 @@ public sealed partial class DockerComposeRuntime(
     private const string HardenedFileName = "compose.hardened.json";
     private const string EmptyEnvFileName = "empty.env";
     private const int MaxComposeFileBytes = 1024 * 1024;
+    private const int MaxLogLines = 1000;
+    private static readonly TimeSpan CleanupCommandTimeout = TimeSpan.FromSeconds(30);
 
     [GeneratedRegex("^[a-z]{1,16}$", RegexOptions.CultureInvariant)]
     private static partial Regex PurposePattern();
@@ -54,6 +56,10 @@ public sealed partial class DockerComposeRuntime(
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$", RegexOptions.CultureInvariant)]
     private static partial Regex VolumeNamePattern();
+
+    // A numeric uid[:gid] or a plain user name; never options or shell syntax.
+    [GeneratedRegex("^(?:[0-9]{1,9}(?::[0-9]{1,9})?|[a-z_][a-z0-9_-]{0,31})$", RegexOptions.CultureInvariant)]
+    private static partial Regex UserPattern();
 
     private readonly ConcurrentDictionary<string, DeploymentContext> deployments = new();
 
@@ -355,21 +361,106 @@ public sealed partial class DockerComposeRuntime(
         CancellationToken cancellationToken) =>
         RunCommandAsync(deployment, service, arguments, timeout, ["exec", "-T", service], cancellationToken);
 
-    public Task<ContainerCommandResult> RunUtilityAsync(
+    public async Task<ContainerCommandResult> RunUtilityAsync(
         ContainerDeployment deployment,
         string service,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken) =>
-        arguments.Count == 0
-            ? throw new ArgumentException("A command is required.", nameof(arguments))
-            : RunCommandAsync(
+        CancellationToken cancellationToken)
+    {
+        if (arguments.Count == 0)
+        {
+            throw new ArgumentException("A command is required.", nameof(arguments));
+        }
+
+        var context = GetContext(deployment);
+        var name = $"{context.ProjectName}-utility-{Guid.NewGuid().ToString("N")[..12]}";
+        try
+        {
+            var result = await RunCommandAsync(
                 deployment,
                 service,
                 arguments.Skip(1).ToArray(),
                 timeout,
-                ["run", "--rm", "--no-deps", "-T", "--pull", "never", "--entrypoint", arguments[0], service],
+                ["run", "--rm", "--no-deps", "-T", "--pull", "never", "--name", name, "--entrypoint", arguments[0], service],
                 cancellationToken);
+            if (result.TimedOut)
+            {
+                await RemoveContainerQuietlyAsync(context, name);
+            }
+
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            await RemoveContainerQuietlyAsync(context, name);
+            throw;
+        }
+    }
+
+    public async Task<string> ReadLogsAsync(
+        ContainerDeployment deployment,
+        string service,
+        int tail,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        var result = await ComposeAsync(
+            context,
+            ["logs", "--no-color", "--no-log-prefix", "--tail", Math.Clamp(tail, 1, MaxLogLines).ToString(CultureInfo.InvariantCulture), service],
+            timeout,
+            cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                result.TimedOut ? "Reading the server log timed out." : "The server log could not be read.");
+        }
+
+        return result.StandardOutput;
+    }
+
+    public Task<IInteractiveProcess> FollowLogsAsync(
+        ContainerDeployment deployment,
+        string service,
+        int tail,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        return Task.FromResult(StartCompose(
+            context,
+            ["logs", "--follow", "--no-color", "--no-log-prefix", "--tail", Math.Clamp(tail, 0, MaxLogLines).ToString(CultureInfo.InvariantCulture), service]));
+    }
+
+    public Task<IInteractiveProcess> StartExecSessionAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        if (arguments.Count == 0)
+        {
+            throw new ArgumentException("A command is required.", nameof(arguments));
+        }
+
+        if (user is not null && !UserPattern().IsMatch(user))
+        {
+            throw new ArgumentException("The user is invalid.", nameof(user));
+        }
+
+        // -T: no pseudo-terminal; the browser terminal sends lines and the
+        // process reads them from standard input.
+        List<string> command = user is null
+            ? ["exec", "-T", service, .. arguments]
+            : ["exec", "-T", "--user", user, service, .. arguments];
+        return Task.FromResult(StartCompose(context, command));
+    }
 
     public async Task CopyToServiceAsync(
         ContainerDeployment deployment,
@@ -894,7 +985,10 @@ public sealed partial class DockerComposeRuntime(
         DeploymentContext context,
         IReadOnlyList<string> command,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        RunDockerAsync(context, ComposeArguments(context, command), timeout, cancellationToken);
+
+    private static List<string> ComposeArguments(DeploymentContext context, IReadOnlyList<string> command)
     {
         var arguments = new List<string>
         {
@@ -909,7 +1003,51 @@ public sealed partial class DockerComposeRuntime(
         }
 
         arguments.AddRange(command);
-        return RunDockerAsync(context, arguments, timeout, cancellationToken);
+        return arguments;
+    }
+
+    private IInteractiveProcess StartCompose(DeploymentContext context, IReadOnlyList<string> command)
+    {
+        try
+        {
+            return processRunner.Start(new ProcessCommand(
+                Options.DockerExecutable,
+                ComposeArguments(context, command),
+                context.ControlDirectory,
+                BuildEnvironment(context),
+                Timeout.InfiniteTimeSpan,
+                MaxOutputBytes: 4096));
+        }
+        catch (Win32Exception exception)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "Docker or Docker Compose is not available in this environment.",
+                innerException: exception);
+        }
+    }
+
+    // A utility container whose CLI was killed (timeout or cancellation) is not
+    // removed by "--rm"; it is removed by name. Never bound to a caller token.
+    private async Task RemoveContainerQuietlyAsync(DeploymentContext context, string name)
+    {
+        try
+        {
+            var result = await RunDockerAsync(
+                context, ["rm", "--force", name], CleanupCommandTimeout, CancellationToken.None);
+            if (result.ExitCode != 0 && !result.StandardError.Contains("No such container", StringComparison.Ordinal))
+            {
+                logger.LogWarning(
+                    "Utility container {Container} of {Project} could not be removed: {Error}",
+                    name,
+                    context.ProjectName,
+                    Summarize(result.StandardError, context));
+            }
+        }
+        catch (ContainerRuntimeException exception)
+        {
+            logger.LogWarning(exception, "Utility container {Container} could not be removed.", name);
+        }
     }
 
     private async Task<ProcessResult> RunDockerAsync(

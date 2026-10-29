@@ -70,16 +70,79 @@ public sealed class AdapterRegistryTests
         Assert.Equal(RegistryStatus.Available, minecraft.Status);
         Assert.Equal(["igdb:121"], minecraft.SupportedGames);
 
-        // Every registered feature has a code implementation and vice versa.
+        // Every implementation is registered. Registered features the game
+        // cannot support stay registered without an implementation, so the UI
+        // can show them as unsupported instead of hiding them.
         var code = scope.ServiceProvider.GetRequiredService<IGameAdapterRegistry>().Find("minecraft")!;
+        var registered = minecraft.Features.Select(feature => feature.Key).ToArray();
+        Assert.Empty(code.ImplementedFeatures.Except(registered));
         Assert.Equal(
-            minecraft.Features.Select(feature => feature.Key).Order(),
-            code.ImplementedFeatures.Order());
+            [FeatureKeys.ServerPassword, FeatureKeys.Motd, FeatureKeys.MaxPlayers],
+            registered.Except(code.ImplementedFeatures).ToArray());
 
-        // Features without an honest implementation are registered, but not available.
+        // The container command line is a runtime capability, not an adapter feature.
+        Assert.DoesNotContain("container-cli", registered);
+
+        // Features without an honest data source are registered, but not available.
         Assert.Equal(RegistryStatus.ComingSoon, minecraft.Features.Single(item => item.Key == FeatureKeys.LoadedChunks).Status);
-        Assert.Equal(RegistryStatus.ComingSoon, minecraft.Features.Single(item => item.Key == FeatureKeys.ContainerCommands).Status);
         Assert.Equal("ms", minecraft.Features.Single(item => item.Key == FeatureKeys.Mspt).Unit);
+    }
+
+    [Fact]
+    public async Task RegistryOrderAndKindsAreStableReferenceData()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var minecraft = (await scope.ServiceProvider.GetRequiredService<IAdapterRegistryRepository>().GetAdaptersAsync(default)).Single();
+
+        // The repository returns the registry order, which is unique and never depends on support.
+        Assert.Equal(minecraft.Features.OrderBy(item => item.DisplayOrder).Select(item => item.Key), minecraft.Features.Select(item => item.Key));
+        Assert.Equal(minecraft.Features.Count, minecraft.Features.Select(item => item.DisplayOrder).Distinct().Count());
+
+        string[] Kind(FeatureKind kind) => minecraft.Features.Where(item => item.Kind == kind).Select(item => item.Key).ToArray();
+        Assert.Equal(
+            [FeatureKeys.PlayerCount, FeatureKeys.PlayerList, FeatureKeys.Tps, FeatureKeys.Mspt,
+             FeatureKeys.LoadedEntities, FeatureKeys.LoadedChunks, FeatureKeys.PlayerHistory],
+            Kind(FeatureKind.Query));
+        Assert.Equal([FeatureKeys.GameCommands], Kind(FeatureKind.Console));
+        Assert.Equal(
+            [FeatureKeys.PlayerKick, FeatureKeys.ServerPassword, FeatureKeys.Whitelist, FeatureKeys.Motd,
+             FeatureKeys.ServerLogs, FeatureKeys.PlayerMessages, FeatureKeys.MaxPlayers, FeatureKeys.Operators,
+             FeatureKeys.WorldManagement, FeatureKeys.ModManagement, FeatureKeys.ManagedConfiguration,
+             FeatureKeys.GracefulShutdown],
+            Kind(FeatureKind.Management));
+    }
+
+    [Fact]
+    public async Task UnimplementedFeaturesCannotBeDeclared()
+    {
+        var (result, issues) = await ValidateAsync(
+            Configuration("vanilla", "latest", "player-count", "server-password"),
+            Compose());
+
+        Assert.Null(result);
+        var issue = Assert.Single(issues);
+        Assert.Equal("feature_not_implemented", issue.Code);
+        Assert.Contains("no join password", issue.Message);
+    }
+
+    [Theory]
+    [InlineData("player-kick")]
+    [InlineData("whitelist")]
+    [InlineData("player-messages")]
+    [InlineData("operators")]
+    [InlineData("server-logs")]
+    public async Task AdministrationFeaturesVerifyOnlyWithTheItzgConsole(string feature)
+    {
+        var (verified, issues) = await ValidateAsync(Configuration("vanilla", "latest", feature), Compose());
+        Assert.Empty(issues);
+        Assert.Equal(FeatureVerification.Verified, Assert.Single(verified!.Features).Verification);
+
+        // Another image offers no verifiable console, log or folder layout.
+        var (rejected, reasons) = await ValidateAsync(
+            Configuration("vanilla", "latest", feature), Compose(image: "example/minecraft:1"));
+        Assert.Null(rejected);
+        Assert.Equal("feature_incompatible", Assert.Single(reasons).Code);
     }
 
     [Fact]

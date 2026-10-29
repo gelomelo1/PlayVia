@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { BackupDecision } from '../../api/generated/models'
 import { Dialog } from '../Common/Dialog'
-import { dialogButton } from '../Common/dialog-styles'
+import { dialogButton } from '../../styles/dialog-styles'
 
 interface BackupDecisionDialogProps {
   open: boolean

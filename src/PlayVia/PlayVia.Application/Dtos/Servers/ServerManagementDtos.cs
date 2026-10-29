@@ -18,16 +18,48 @@ public enum FeatureAvailability
     ComingSoon = 4
 }
 
+/// <summary>What the server's definition version says about a registered feature.</summary>
+public enum FeatureVersionSupport
+{
+    // Declared and verified when the version was uploaded.
+    Verified = 0,
+    // Declared, but verification failed.
+    Unsupported = 1,
+    // The version declares an adapter, but not this feature.
+    NotDeclared = 2,
+    // The version declares no adapter, so nothing was verified.
+    NotVerified = 3
+}
+
+/// <summary>
+/// One registered adapter feature as it applies to this server: registry
+/// metadata (identity, kind, stable order), whether the adapter implements it,
+/// what the pinned version verified, and whether it can be used right now.
+/// </summary>
 public sealed record ServerFeatureDto(
     string Key,
     string Name,
     string Description,
     FeatureCategory Category,
+    FeatureKind Kind,
+    // Stable registry order; clients sort by it and never by support.
+    int DisplayOrder,
+    // The adapter's code implements the feature.
+    bool Implemented,
+    FeatureVersionSupport VersionSupport,
     FeatureAvailability Availability,
     // Safe explanation whenever Availability is not Available.
     string? Reason,
     string Unit,
     bool RequiresRunningServer);
+
+/// <summary>
+/// A platform capability of the hosting runtime (not of the game adapter),
+/// such as the container command line or container resource metrics.
+/// </summary>
+public sealed record RuntimeCapabilityDto(
+    FeatureAvailability Availability,
+    string? Reason);
 
 public sealed record ServerAdapterDto(
     string Key,
@@ -58,40 +90,87 @@ public sealed record ServerManagementActionsDto(
     bool CanCancelCurrentOperation,
     string? ShutdownNotice);
 
-/// <summary>Everything the server details page shows besides live metrics.</summary>
+/// <summary>The game version: as reported by the running server, and as declared by the version.</summary>
+public sealed record ServerGameVersionDto(string? Reported, string? Declared);
+
+/// <summary>
+/// The server's connection endpoint. Values are set only when the runtime
+/// reports a reachable endpoint; otherwise UnavailableReason explains why.
+/// </summary>
+public sealed record ServerConnectionDto(
+    string? IpAddress,
+    int? Port,
+    // "IP:port".
+    string? Address,
+    string? UnavailableReason,
+    // How the endpoint can be reached, for example only from the local machine.
+    string? Note);
+
+/// <summary>Billing of the server; never an invented amount.</summary>
+public sealed record ServerBillingDto(
+    bool Available,
+    decimal? MonthlyCost,
+    string? Currency,
+    string Message);
+
+/// <summary>Where and on what the server runs, described for its hosting mode.</summary>
+public sealed record ServerHostingDto(
+    HostingMode HostingMode,
+    string Provider,
+    string Region,
+    string Instance,
+    ServerBillingDto Billing);
+
+/// <summary>Everything the server details page shows besides live statistics.</summary>
 public sealed record ServerDetailsDto(
     ServerCardDto Server,
     ServerDefinitionReferenceDto Definition,
     ServerAdapterDto? Adapter,
+    ServerGameVersionDto GameVersion,
+    ServerConnectionDto Connection,
+    ServerHostingDto Hosting,
+    // Every registered adapter feature, in registry order.
     IReadOnlyList<ServerFeatureDto> Features,
+    // Platform capabilities of the hosting runtime, independent of the adapter.
+    RuntimeCapabilityDto ContainerTerminal,
+    RuntimeCapabilityDto ResourceMetrics,
     ServerManagementActionsDto Actions,
     long ConfigurationRevision,
     DateTimeOffset? RunningSince,
     DateTimeOffset GeneratedAt);
 
-public sealed record ServerMetricDto(
-    string Key,
-    string Label,
-    string Unit,
+/// <summary>
+/// One query-type feature and its current value. Value is the number reported
+/// by the server (with Maximum where the game reports one, such as slots), and
+/// Items lists names where the feature returns a list. Nothing is estimated.
+/// </summary>
+public sealed record ServerStatisticDto(
+    ServerFeatureDto Feature,
     MetricState State,
     double? Value,
+    double? Maximum,
+    IReadOnlyList<string> Items,
     string? Message,
     DateTimeOffset? ObservedAt);
 
-public sealed record ServerPlayersDto(
-    MetricState State,
-    int? OnlinePlayers,
-    int? MaxPlayers,
-    IReadOnlyList<string> Names,
-    // Whether names come from a verified player-list feature.
-    bool NamesSupported,
-    string? Message);
-
-/// <summary>Live metrics read from the running server; never invented.</summary>
-public sealed record ServerMetricsDto(
-    IReadOnlyList<ServerMetricDto> Metrics,
-    ServerPlayersDto Players,
+/// <summary>Every query-type feature of the server in registry order, read live.</summary>
+public sealed record ServerLiveStatisticsDto(
+    IReadOnlyList<ServerStatisticDto> Statistics,
     DateTimeOffset GeneratedAt);
+
+/// <summary>
+/// The latest CPU and memory measurement of the server's containers. CPU is a
+/// percentage of one CPU core (it can exceed 100 with several cores).
+/// </summary>
+public sealed record ServerResourceUsageDto(
+    RuntimeCapabilityDto Capability,
+    MetricState State,
+    double? CpuPercent,
+    long? MemoryUsageBytes,
+    long? MemoryLimitBytes,
+    double? MemoryPercent,
+    string? Message,
+    DateTimeOffset? ObservedAt);
 
 public sealed record MetricPointDto(DateTimeOffset ObservedAt, double Value);
 
@@ -115,6 +194,47 @@ public sealed record ConsoleCommandResultDto(
     string Output,
     bool Truncated,
     DateTimeOffset ExecutedAt);
+
+public sealed record KickPlayerRequest(string Player, string? Message);
+
+/// <summary>A broadcast when Player is null, otherwise a private message.</summary>
+public sealed record SendMessageRequest(string? Player, string Message);
+
+public sealed record WhitelistChangeRequest(WhitelistAction Action, string? Player);
+
+public sealed record OperatorChangeRequest(OperatorAction Action, string Player);
+
+/// <summary>
+/// The game's feedback to an administrative action. Succeeded is null when
+/// the feedback could not be interpreted; Message is the sanitized feedback.
+/// </summary>
+public sealed record GameActionResultDto(
+    string Command,
+    bool? Succeeded,
+    string Message,
+    DateTimeOffset ExecutedAt);
+
+public sealed record ServerWhitelistDto(
+    ServerFeatureDto Feature,
+    IReadOnlyList<string> Players,
+    // Set when the feature is available but the list could not be read.
+    string? Message,
+    DateTimeOffset? ObservedAt);
+
+public sealed record ServerOperatorDto(string Name, int? Level);
+
+public sealed record ServerOperatorsDto(
+    ServerFeatureDto Feature,
+    IReadOnlyList<ServerOperatorDto> Operators,
+    string? Message,
+    DateTimeOffset? ObservedAt);
+
+public sealed record ServerLogDto(
+    ServerFeatureDto Feature,
+    IReadOnlyList<string> Lines,
+    bool Truncated,
+    string? Message,
+    DateTimeOffset? ObservedAt);
 
 /// <summary>Start, stop and restart options; mode and warning apply to stop and restart.</summary>
 public sealed record ServerShutdownRequest(

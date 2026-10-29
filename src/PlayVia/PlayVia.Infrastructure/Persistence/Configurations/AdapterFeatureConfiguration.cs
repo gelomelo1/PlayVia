@@ -48,6 +48,8 @@ public sealed class AdapterFeatureConfiguration : EntityConfiguration<AdapterFea
             feature.Name,
             feature.Description,
             feature.Category,
+            feature.Kind,
+            feature.DisplayOrder,
             feature.Status,
             feature.Requirements,
             feature.Unit,

@@ -294,9 +294,10 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
         Assert.Equal(["exec", "-T", "game", "rcon-cli", "--", "say hi; rm -rf /"], exec.SkipWhile(argument => argument != "exec"));
 
         await runtime.RunUtilityAsync(deployment, "game", ["mkdir", "-p", "--", "/data/mods"], TimeSpan.FromSeconds(5), default);
-        Assert.Equal(
-            ["run", "--rm", "--no-deps", "-T", "--pull", "never", "--entrypoint", "mkdir", "game", "-p", "--", "/data/mods"],
-            processes.Commands.Last().Arguments.SkipWhile(argument => argument != "run"));
+        var run = processes.Commands.Last().Arguments.SkipWhile(argument => argument != "run").ToArray();
+        Assert.Equal(["run", "--rm", "--no-deps", "-T", "--pull", "never", "--name"], run[..7]);
+        Assert.StartsWith(deployment.ProjectName + "-utility-", run[7]);
+        Assert.Equal(["--entrypoint", "mkdir", "game", "-p", "--", "/data/mods"], run[8..]);
 
         await using (var file = await workspace.CreateAsync("mod.jar", default))
         {
@@ -568,6 +569,81 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
         return port;
     }
 
+    [Fact]
+    public async Task ACancelledUtilityCommandRemovesItsTemporaryContainer()
+    {
+        var runtime = CreateRuntime();
+        var deployment = await runtime.StartAsync(Request(), default);
+        using var cancellation = new CancellationTokenSource();
+        processes.Handler = command =>
+        {
+            if (command.Arguments.Contains("run"))
+            {
+                // The caller gives up while the utility container runs.
+                cancellation.Cancel();
+                throw new OperationCanceledException(cancellation.Token);
+            }
+
+            return null;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runtime.RunUtilityAsync(
+            deployment, "game", ["find", "/data"], TimeSpan.FromSeconds(5), cancellation.Token));
+
+        var name = processes.Commands.Single(command => command.Arguments.Contains("run")).Arguments
+            .SkipWhile(argument => argument != "--name").Skip(1).First();
+        var removal = processes.Commands.Last();
+        Assert.Equal(["rm", "--force", name], removal.Arguments);
+    }
+
+    [Fact]
+    public async Task ATimedOutUtilityCommandRemovesItsTemporaryContainerAndReportsTheTimeout()
+    {
+        var runtime = CreateRuntime();
+        var deployment = await runtime.StartAsync(Request(), default);
+        processes.Handler = command => command.Arguments.Contains("run")
+            ? new ProcessResult(-1, "", "", TimedOut: true)
+            : null;
+
+        var result = await runtime.RunUtilityAsync(deployment, "game", ["find", "/data"], TimeSpan.FromSeconds(1), default);
+
+        Assert.True(result.TimedOut);
+        Assert.Equal(["rm", "--force"], processes.Commands.Last().Arguments.Take(2));
+    }
+
+    [Fact]
+    public async Task LogsAndExecSessionsUseFixedArgumentsAndValidatedUsers()
+    {
+        var runtime = CreateRuntime();
+        var deployment = await runtime.StartAsync(Request(), default);
+        processes.LogsOutput = "[Server thread/INFO]: Done";
+
+        Assert.Equal("[Server thread/INFO]: Done", await runtime.ReadLogsAsync(deployment, "game", 5000, TimeSpan.FromSeconds(5), default));
+        Assert.Equal(
+            ["logs", "--no-color", "--no-log-prefix", "--tail", "1000", "game"],
+            processes.Commands.Last().Arguments.SkipWhile(argument => argument != "logs"));
+
+        await using (await runtime.FollowLogsAsync(deployment, "game", 50, default))
+        {
+            Assert.Equal(
+                ["logs", "--follow", "--no-color", "--no-log-prefix", "--tail", "50", "game"],
+                processes.Started.Last().Arguments.SkipWhile(argument => argument != "logs"));
+        }
+
+        await using (await runtime.StartExecSessionAsync(deployment, "game", ["/bin/sh", "-i"], "1000:1000", default))
+        {
+            Assert.Equal(
+                ["exec", "-T", "--user", "1000:1000", "game", "/bin/sh", "-i"],
+                processes.Started.Last().Arguments.SkipWhile(argument => argument != "exec"));
+            Assert.Equal(Timeout.InfiniteTimeSpan, processes.Started.Last().Timeout);
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            runtime.StartExecSessionAsync(deployment, "game", ["/bin/sh"], "--privileged", default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            runtime.StartExecSessionAsync(deployment, "game;rm", ["/bin/sh"], null, default));
+    }
+
     private sealed class ForeignWorkspace : IWorkspaceDirectory
     {
         public Guid OperationId => Guid.Empty;
@@ -587,6 +663,13 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
         public Func<CancellationToken, Task>? OnUp { get; set; }
         public Func<string>? PsProvider { get; set; }
         public string LogsOutput { get; set; } = "";
+        public List<ProcessCommand> Started { get; } = [];
+
+        public IInteractiveProcess Start(ProcessCommand command)
+        {
+            Started.Add(command);
+            return new FakeInteractiveProcess();
+        }
 
         public async Task<ProcessResult> RunAsync(ProcessCommand command, CancellationToken cancellationToken)
         {

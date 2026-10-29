@@ -23,6 +23,7 @@ public static class DevelopmentSampleDataSeeder
     public const string SampleVersion = "0.1.0-dev";
     public const string FabricArchiveFileName = "playvia-minecraft-fabric-server.zip";
     public const string FabricSampleVersion = "0.1.0-dev-fabric";
+    public const string ManagedSampleVersion = "0.2.0-dev";
 
     private static readonly Guid GameId =
         Guid.Parse("0199EF20-0000-7000-8000-000000000002");
@@ -64,13 +65,37 @@ public static class DevelopmentSampleDataSeeder
         }
         """;
 
+    // The same Vanilla package with every feature its runtime (the itzg image
+    // with RCON) really supports, including the administration features. Not
+    // declared: mod management (Vanilla loads no mods), loaded chunks (no data
+    // source), and server password, MOTD and maximum players, which the
+    // Minecraft adapter does not implement. They stay visible as unsupported.
+    public const string ManagedAdapterConfiguration =
+        """
+        {
+          "adapter": "minecraft",
+          "service": "minecraft",
+          "runtime": { "distribution": "vanilla", "gameVersion": "latest" },
+          "features": [
+            "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
+            "game-commands", "player-kick", "whitelist", "server-logs", "player-messages", "operators",
+            "world-management", "managed-configuration", "graceful-shutdown"
+          ]
+        }
+        """;
+
     private sealed record Sample(string Version, string ArchiveFileName, string AdapterConfiguration, string ChangeNotes);
 
     private static readonly Sample[] Samples =
     [
         new(SampleVersion, SampleArchiveFileName, SampleAdapterConfiguration, VanillaNotes),
         new(FabricSampleVersion, FabricArchiveFileName, FabricAdapterConfiguration,
-            "# Fabric sample\n\nMinecraft 1.21.1 with the Fabric loader. Mods can be uploaded, staged and activated.")
+            "# Fabric sample\n\nMinecraft 1.21.1 with the Fabric loader. Mods can be uploaded, staged and activated."),
+        new(ManagedSampleVersion, SampleArchiveFileName, ManagedAdapterConfiguration,
+            "# Managed Vanilla sample\n\nThe Vanilla package with the administration features its runtime supports: " +
+            "kicking players, messages, whitelist, operators, the server log and the real-time game console. " +
+            "Mods, loaded chunks, a server password, the MOTD and the maximum player count are not supported " +
+            "by this runtime or adapter and are shown as such.")
     ];
 
     private const string VanillaNotes = @"# Favet rapi nam Pergama

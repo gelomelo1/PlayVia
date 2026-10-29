@@ -454,6 +454,56 @@ public sealed class TestDeploymentStrategy(
                 : runtime.RunUtilityAsync(deployment, service, arguments, timeout, cancellationToken));
     }
 
+    public async Task<string> ReadLogsAsync(
+        ServerRuntimeReference server,
+        string service,
+        int tail,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        return await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => runtime.ReadLogsAsync(deployment, service, tail, timeout, cancellationToken));
+    }
+
+    public async Task<IInteractiveProcess> FollowLogsAsync(
+        ServerRuntimeReference server,
+        string service,
+        int tail,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        return await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => runtime.FollowLogsAsync(deployment, service, tail, cancellationToken));
+    }
+
+    public async Task<ServerShell> OpenShellAsync(
+        ServerRuntimeReference server,
+        IReadOnlyList<string> shell,
+        string? user,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        var status = await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.RuntimeUnavailable,
+            () => runtime.InspectAsync(deployment, cancellationToken));
+        var running = status.Services.Where(item => item.State == "running").Select(item => item.Service).ToArray();
+        var service = server.Readiness.Service is { } main && running.Contains(main, StringComparer.Ordinal)
+            ? main
+            : running.Order(StringComparer.Ordinal).FirstOrDefault()
+              ?? throw new DeploymentException(DeploymentFailureKind.CommandFailed, "No container of this server is running.");
+        var process = await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => runtime.StartExecSessionAsync(deployment, service, shell, user, cancellationToken));
+        return new ServerShell(service, process);
+    }
+
     public async Task CopyToServiceAsync(
         ServerRuntimeReference server,
         string service,

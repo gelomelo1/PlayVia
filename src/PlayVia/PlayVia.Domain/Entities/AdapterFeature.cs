@@ -16,6 +16,12 @@ public sealed class AdapterFeature : Entity
     public string Description { get; set; } = string.Empty;
 
     public FeatureCategory Category { get; set; }
+    public FeatureKind Kind { get; set; }
+
+    // Stable position among the adapter's features; the UI never reorders
+    // features by support or by response order.
+    public int DisplayOrder { get; set; }
+
     public RegistryStatus Status { get; set; } = RegistryStatus.Available;
 
     // Human-readable runtime requirements shown when the feature is unavailable.

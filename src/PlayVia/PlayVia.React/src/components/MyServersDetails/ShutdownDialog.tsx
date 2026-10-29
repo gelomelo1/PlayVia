@@ -5,7 +5,7 @@ import type {
   ShutdownMode,
 } from '../../api/generated/models'
 import { Dialog } from '../Common/Dialog'
-import { dialogButton } from '../Common/dialog-styles'
+import { dialogButton } from '../../styles/dialog-styles'
 
 export type ShutdownKind = 'stop' | 'restart'
 

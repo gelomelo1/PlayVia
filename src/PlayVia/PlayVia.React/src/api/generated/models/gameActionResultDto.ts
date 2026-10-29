@@ -5,9 +5,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export interface ConsoleCommandResultDto {
+export interface GameActionResultDto {
   command: string
-  output: string
-  truncated: boolean
+  /** @nullable */
+  succeeded: boolean | null
+  message: string
   executedAt: string
 }

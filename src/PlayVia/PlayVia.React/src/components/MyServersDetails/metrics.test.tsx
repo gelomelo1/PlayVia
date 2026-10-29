@@ -1,59 +1,97 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContentUploadForm } from './ContentUploadForm'
-import { MetricTile } from './MyServersGeneralSection'
-import { PlayerHistoryChart } from './PlayerHistoryChart'
-import { checkArchive } from './content-utils'
+import type { ServerStatisticDto } from '../../api/generated/models'
+import { checkArchive } from '../../utils/server-content'
+import { StatisticTile } from './LiveGameStatisticsCard'
+import { MetricHistoryChart } from './MetricHistoryChart'
 
 afterEach(cleanup)
 
-describe('MetricTile', () => {
-  it('shows reported values with their unit', () => {
+function statistic(
+  overrides: Partial<ServerStatisticDto> & { key: string },
+): ServerStatisticDto {
+  const { key, ...rest } = overrides
+  return {
+    feature: {
+      key,
+      name: key,
+      description: '',
+      category: 'metrics',
+      kind: 'query',
+      displayOrder: 1,
+      implemented: true,
+      versionSupport: 'verified',
+      availability: 'available',
+      reason: null,
+      unit: 'ticks/s',
+      requiresRunningServer: true,
+    },
+    state: 'available',
+    value: null,
+    maximum: null,
+    items: [],
+    message: null,
+    observedAt: null,
+    ...rest,
+  }
+}
+
+describe('StatisticTile', () => {
+  it('shows reported values with their unit and maximum', () => {
+    render(<StatisticTile statistic={statistic({ key: 'tps', value: 19.5 })} />)
+    expect(screen.getByTestId('statistic-tps').textContent).toContain(
+      '19.5ticks/s',
+    )
+    cleanup()
     render(
-      <MetricTile
-        metric={{
-          key: 'tps',
-          label: 'Server TPS',
-          unit: 'ticks/s',
-          state: 'available',
-          value: 19.5,
-          message: null,
-          observedAt: null,
-        }}
+      <StatisticTile
+        statistic={statistic({ key: 'player-count', value: 3, maximum: 8 })}
       />,
     )
-    expect(screen.getByTestId('metric-tps').textContent).toContain(
-      '19.5ticks/s',
+    expect(screen.getByTestId('statistic-player-count').textContent).toContain(
+      '3 / 8',
     )
   })
 
-  it('never shows a number for unsupported or unavailable metrics', () => {
+  it('lists player names from a list feature', () => {
     render(
-      <MetricTile
-        metric={{
+      <StatisticTile
+        statistic={statistic({
+          key: 'player-list',
+          value: 2,
+          items: ['Steve', 'Alex'],
+        })}
+      />,
+    )
+    expect(screen.getByText('Steve')).toBeTruthy()
+    expect(screen.getByText('Alex')).toBeTruthy()
+  })
+
+  it('never shows a number for unsupported or unavailable statistics', () => {
+    render(
+      <StatisticTile
+        statistic={statistic({
           key: 'loaded-chunks',
-          label: 'Loaded chunks',
-          unit: 'chunks',
           state: 'unsupported',
           value: 42,
           message: 'Minecraft commands do not report loaded chunks.',
-          observedAt: null,
-        }}
+        })}
       />,
     )
-    const tile = screen.getByTestId('metric-loaded-chunks')
+    const tile = screen.getByTestId('statistic-loaded-chunks')
     expect(tile.textContent).toContain('Not supported')
     expect(tile.textContent).toContain('do not report loaded chunks')
     expect(tile.textContent).not.toContain('42')
   })
 })
 
-describe('PlayerHistoryChart', () => {
+describe('MetricHistoryChart', () => {
   it('draws recorded samples and leaves gaps where none were recorded', () => {
     const from = '2026-10-27T12:00:00Z'
     const to = '2026-10-28T12:00:00Z'
     const { container } = render(
-      <PlayerHistoryChart
+      <MetricHistoryChart
         from={from}
         to={to}
         unit="players"
@@ -77,6 +115,23 @@ describe('PlayerHistoryChart', () => {
       container.querySelector('polyline')!.getAttribute('points')!.split(' '),
     ).toHaveLength(3)
     expect(container.querySelectorAll('circle')).toHaveLength(1)
+  })
+
+  it('formats values with the metric formatter', () => {
+    render(
+      <MetricHistoryChart
+        from="2026-10-27T12:00:00Z"
+        to="2026-10-28T12:00:00Z"
+        unit="bytes"
+        label="Memory usage"
+        sampleIntervalSeconds={300}
+        formatValue={(value) => `${value / 1000} kB`}
+        points={[{ observedAt: '2026-10-28T08:00:00Z', value: 4000 }]}
+      />,
+    )
+    // The y-axis ticks use the formatter.
+    expect(screen.getByText('0 kB')).toBeTruthy()
+    expect(screen.getAllByText(/ kB$/).length).toBeGreaterThan(1)
   })
 })
 

@@ -16,7 +16,7 @@ import { formatBytes, formatDateTime } from '../../utils/format'
 import { invalidateServerQueries } from '../../utils/server-queries'
 import { BackupDecisionDialog } from './BackupDecisionDialog'
 import { ContentUploadForm } from './ContentUploadForm'
-import { describeProblem } from './content-utils'
+import { describeProblem } from '../../utils/server-content'
 import { FeatureNotice } from './FeatureNotice'
 
 type Change = { name: string; activate: boolean }

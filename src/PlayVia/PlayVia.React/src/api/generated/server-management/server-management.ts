@@ -21,8 +21,6 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
-  ConsoleCommandRequest,
-  ConsoleCommandResultDto,
   ContentUploadAcceptedDto,
   GetApiMyServersServerIdMetricsHistoryParams,
   ModChangeRequest,
@@ -32,10 +30,11 @@ import type {
   ServerBackupsDto,
   ServerConfigurationDto,
   ServerDetailsDto,
+  ServerLiveStatisticsDto,
   ServerMetricHistoryDto,
-  ServerMetricsDto,
   ServerModsDto,
   ServerOperationAcceptedDto,
+  ServerResourceUsageDto,
   ServerShutdownRequest,
   ServerWorldsDto,
   UpdateServerConfigurationRequest,
@@ -229,30 +228,32 @@ export function useGetApiMyServersServerIdDetails<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
-export const getApiMyServersServerIdMetrics = (
+export const getApiMyServersServerIdStatistics = (
   serverId: string,
   options?: SecondParameter<typeof customInstance>,
   signal?: AbortSignal,
 ) => {
-  return customInstance<ServerMetricsDto>(
-    { url: `/api/my-servers/${serverId}/metrics`, method: 'GET', signal },
+  return customInstance<ServerLiveStatisticsDto>(
+    { url: `/api/my-servers/${serverId}/statistics`, method: 'GET', signal },
     options,
   )
 }
 
-export const getGetApiMyServersServerIdMetricsQueryKey = (serverId: string) => {
-  return [`/api/my-servers/${serverId}/metrics`] as const
+export const getGetApiMyServersServerIdStatisticsQueryKey = (
+  serverId: string,
+) => {
+  return [`/api/my-servers/${serverId}/statistics`] as const
 }
 
-export const getGetApiMyServersServerIdMetricsQueryOptions = <
-  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+export const getGetApiMyServersServerIdStatisticsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
   TError = ProblemDetails,
 >(
   serverId: string,
   options?: {
     query?: Partial<
       UseQueryOptions<
-        Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+        Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
         TError,
         TData
       >
@@ -264,12 +265,12 @@ export const getGetApiMyServersServerIdMetricsQueryOptions = <
 
   const queryKey =
     queryOptions?.queryKey ??
-    getGetApiMyServersServerIdMetricsQueryKey(serverId)
+    getGetApiMyServersServerIdStatisticsQueryKey(serverId)
 
   const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>
+    Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>
   > = ({ signal }) =>
-    getApiMyServersServerIdMetrics(serverId, requestOptions, signal)
+    getApiMyServersServerIdStatistics(serverId, requestOptions, signal)
 
   return {
     queryKey,
@@ -277,35 +278,35 @@ export const getGetApiMyServersServerIdMetricsQueryOptions = <
     enabled: serverId !== null && serverId !== undefined,
     ...queryOptions,
   } as UseQueryOptions<
-    Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+    Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
     TError,
     TData
   > & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
-export type GetApiMyServersServerIdMetricsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>
+export type GetApiMyServersServerIdStatisticsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>
 >
-export type GetApiMyServersServerIdMetricsQueryError = ProblemDetails
+export type GetApiMyServersServerIdStatisticsQueryError = ProblemDetails
 
-export function useGetApiMyServersServerIdMetrics<
-  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+export function useGetApiMyServersServerIdStatistics<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
   TError = ProblemDetails,
 >(
   serverId: string,
   options: {
     query: Partial<
       UseQueryOptions<
-        Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+        Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
         TError,
         TData
       >
     > &
       Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+          Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
           TError,
-          Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>
+          Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>
         >,
         'initialData'
       >
@@ -315,24 +316,24 @@ export function useGetApiMyServersServerIdMetrics<
 ): DefinedUseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, TData, TError>
 }
-export function useGetApiMyServersServerIdMetrics<
-  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+export function useGetApiMyServersServerIdStatistics<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
   TError = ProblemDetails,
 >(
   serverId: string,
   options?: {
     query?: Partial<
       UseQueryOptions<
-        Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+        Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
         TError,
         TData
       >
     > &
       Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+          Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
           TError,
-          Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>
+          Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>
         >,
         'initialData'
       >
@@ -342,15 +343,15 @@ export function useGetApiMyServersServerIdMetrics<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, TData, TError>
 }
-export function useGetApiMyServersServerIdMetrics<
-  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+export function useGetApiMyServersServerIdStatistics<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
   TError = ProblemDetails,
 >(
   serverId: string,
   options?: {
     query?: Partial<
       UseQueryOptions<
-        Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+        Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
         TError,
         TData
       >
@@ -362,15 +363,15 @@ export function useGetApiMyServersServerIdMetrics<
   queryKey: DataTag<QueryKey, TData, TError>
 }
 
-export function useGetApiMyServersServerIdMetrics<
-  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+export function useGetApiMyServersServerIdStatistics<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
   TError = ProblemDetails,
 >(
   serverId: string,
   options?: {
     query?: Partial<
       UseQueryOptions<
-        Awaited<ReturnType<typeof getApiMyServersServerIdMetrics>>,
+        Awaited<ReturnType<typeof getApiMyServersServerIdStatistics>>,
         TError,
         TData
       >
@@ -381,7 +382,174 @@ export function useGetApiMyServersServerIdMetrics<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, TData, TError>
 } {
-  const queryOptions = getGetApiMyServersServerIdMetricsQueryOptions(
+  const queryOptions = getGetApiMyServersServerIdStatisticsQueryOptions(
+    serverId,
+    options,
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getApiMyServersServerIdResources = (
+  serverId: string,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerResourceUsageDto>(
+    { url: `/api/my-servers/${serverId}/resources`, method: 'GET', signal },
+    options,
+  )
+}
+
+export const getGetApiMyServersServerIdResourcesQueryKey = (
+  serverId: string,
+) => {
+  return [`/api/my-servers/${serverId}/resources`] as const
+}
+
+export const getGetApiMyServersServerIdResourcesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetApiMyServersServerIdResourcesQueryKey(serverId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getApiMyServersServerIdResources>>
+  > = ({ signal }) =>
+    getApiMyServersServerIdResources(serverId, requestOptions, signal)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: serverId !== null && serverId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiMyServersServerIdResourcesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getApiMyServersServerIdResources>>
+>
+export type GetApiMyServersServerIdResourcesQueryError = ProblemDetails
+
+export function useGetApiMyServersServerIdResources<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+          TError,
+          Awaited<ReturnType<typeof getApiMyServersServerIdResources>>
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiMyServersServerIdResources<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+          TError,
+          Awaited<ReturnType<typeof getApiMyServersServerIdResources>>
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiMyServersServerIdResources<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+
+export function useGetApiMyServersServerIdResources<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdResources>>,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+} {
+  const queryOptions = getGetApiMyServersServerIdResourcesQueryOptions(
     serverId,
     options,
   )
@@ -582,100 +750,6 @@ export function useGetApiMyServersServerIdMetricsHistory<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
-export const postApiMyServersServerIdConsole = (
-  serverId: string,
-  consoleCommandRequest: ConsoleCommandRequest,
-  options?: SecondParameter<typeof customInstance>,
-  signal?: AbortSignal,
-) => {
-  return customInstance<ConsoleCommandResultDto>(
-    {
-      url: `/api/my-servers/${serverId}/console`,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      data: consoleCommandRequest,
-      signal,
-    },
-    options,
-  )
-}
-
-export const getPostApiMyServersServerIdConsoleMutationKey = () =>
-  ['postApiMyServersServerIdConsole'] as const
-
-export const getPostApiMyServersServerIdConsoleMutationOptions = <
-  TError = ProblemDetails,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof postApiMyServersServerIdConsole>>,
-    TError,
-    PostApiMyServersServerIdConsoleMutationVariables,
-    TContext
-  >
-  request?: SecondParameter<typeof customInstance>
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof postApiMyServersServerIdConsole>>,
-  TError,
-  PostApiMyServersServerIdConsoleMutationVariables,
-  TContext
-> => {
-  const mutationKey = getPostApiMyServersServerIdConsoleMutationKey()
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      'mutationKey' in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof postApiMyServersServerIdConsole>>,
-    PostApiMyServersServerIdConsoleMutationVariables
-  > = (props) => {
-    const { serverId, data } = props ?? {}
-
-    return postApiMyServersServerIdConsole(serverId, data, requestOptions)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type PostApiMyServersServerIdConsoleMutationResult = NonNullable<
-  Awaited<ReturnType<typeof postApiMyServersServerIdConsole>>
->
-export type PostApiMyServersServerIdConsoleMutationBody = ConsoleCommandRequest
-export type PostApiMyServersServerIdConsoleMutationError = ProblemDetails
-export type PostApiMyServersServerIdConsoleMutationVariables = {
-  serverId: string
-  data: ConsoleCommandRequest
-}
-
-export const usePostApiMyServersServerIdConsole = <
-  TError = ProblemDetails,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof postApiMyServersServerIdConsole>>,
-      TError,
-      PostApiMyServersServerIdConsoleMutationVariables,
-      TContext
-    >
-    request?: SecondParameter<typeof customInstance>
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof postApiMyServersServerIdConsole>>,
-  TError,
-  PostApiMyServersServerIdConsoleMutationVariables,
-  TContext
-> => {
-  return useMutation(
-    getPostApiMyServersServerIdConsoleMutationOptions(options),
-    queryClient,
-  )
-}
 export const getApiMyServersServerIdConfiguration = (
   serverId: string,
   options?: SecondParameter<typeof customInstance>,

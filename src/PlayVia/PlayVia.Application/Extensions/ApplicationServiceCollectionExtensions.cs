@@ -56,20 +56,29 @@ public static class ApplicationServiceCollectionExtensions
     public static IServiceCollection AddServerLifecycle(
         this IServiceCollection services,
         ServerLifecycleOptions options,
-        ServerContentLimits? contentLimits = null)
+        ServerContentLimits? contentLimits = null,
+        ServerSessionOptions? sessionOptions = null)
     {
         options.Validate();
         contentLimits ??= new ServerContentLimits();
         contentLimits.Validate();
+        sessionOptions ??= new ServerSessionOptions();
+        sessionOptions.Validate();
 
         services.AddSingleton(options);
         services.AddSingleton(contentLimits);
+        services.AddSingleton(sessionOptions);
         services.AddGameAdapters();
         services.AddSingleton<ServerCapabilityEvaluator>();
         services.AddSingleton<ServerMetricsCache>();
         services.AddScoped<IServerManagementService, ServerManagementService>();
         services.AddScoped<IServerContentService, ServerContentService>();
-        services.AddScoped<IPlayerHistoryJob, PlayerHistoryJob>();
+        services.AddScoped<IServerAdministrationService, ServerAdministrationService>();
+        services.AddScoped<IServerMetricSamplingJob, ServerMetricSamplingJob>();
+        services.AddScoped<IServerTerminalService, ServerTerminalService>();
+        services.AddScoped<IServerConsoleService, ServerConsoleService>();
+        services.AddSingleton<ServerTerminalSessions>();
+        services.AddSingleton<ServerSessionRateLimiter>();
         services.TryAddSingleton<IGameMonitorRegistry, GameMonitorRegistry>();
         services.AddSingleton<ServerConfigurationResolver>();
         services.AddSingleton<IDeploymentStrategy, TestDeploymentStrategy>();

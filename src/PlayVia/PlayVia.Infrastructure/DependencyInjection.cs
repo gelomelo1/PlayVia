@@ -130,7 +130,9 @@ public static class DependencyInjection
             configuration.GetSection(ServerLifecycleOptions.SectionName).Get<ServerLifecycleOptions>()
             ?? new ServerLifecycleOptions(),
             configuration.GetSection(ServerContentLimits.SectionName).Get<ServerContentLimits>()
-            ?? new ServerContentLimits());
+            ?? new ServerContentLimits(),
+            configuration.GetSection(ServerSessionOptions.SectionName).Get<ServerSessionOptions>()
+            ?? new ServerSessionOptions());
 
         services.AddSingleton<IServerWorkspaceStore, LocalServerWorkspaceStore>();
         services.AddScoped<IServerLifecycleRepository, ServerLifecycleRepository>();

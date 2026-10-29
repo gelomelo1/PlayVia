@@ -30,5 +30,8 @@ batches external game metadata without failing the page.
 `Adapters/` holds the adapter catalog (registry seed), the generic
 `AdapterConfigurationValidator` and the Minecraft adapter with one class per
 feature. `ServerManagementService`, `ServerContentService`,
-`ServerCapabilityEvaluator` and `PlayerHistoryJob` implement the server details
-page; see docs/adapters-and-server-management.md.
+`ServerCapabilityEvaluator`, `ServerAdministrationService` and
+`ServerMetricSamplingJob` implement the server details page.
+`ServerTerminalService`/`ServerTerminalSessions` (container command line) and
+`ServerConsoleService` (game console) are the transport-independent parts of
+the real-time sessions; see docs/adapters-and-server-management.md.

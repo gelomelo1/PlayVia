@@ -85,6 +85,28 @@ public abstract class UnsupportedDeploymentStrategy : IDeploymentStrategy
         CancellationToken cancellationToken) =>
         throw Unsupported();
 
+    public Task<string> ReadLogsAsync(
+        ServerRuntimeReference server,
+        string service,
+        int tail,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<IInteractiveProcess> FollowLogsAsync(
+        ServerRuntimeReference server,
+        string service,
+        int tail,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<ServerShell> OpenShellAsync(
+        ServerRuntimeReference server,
+        IReadOnlyList<string> shell,
+        string? user,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
     private DeploymentException Unsupported() =>
         new(DeploymentFailureKind.Unsupported, UnavailableReason);
 }

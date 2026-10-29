@@ -85,7 +85,33 @@ public interface IDeploymentStrategy
         string sourcePath,
         string containerPath,
         CancellationToken cancellationToken);
+
+    // The last lines of a service's log; untrusted output.
+    Task<string> ReadLogsAsync(
+        ServerRuntimeReference server,
+        string service,
+        int tail,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Follows a service's log until the returned process is disposed.
+    Task<IInteractiveProcess> FollowLogsAsync(
+        ServerRuntimeReference server,
+        string service,
+        int tail,
+        CancellationToken cancellationToken);
+
+    // Starts the shell inside the server's main running container (the
+    // readiness service, otherwise the first running service). The target
+    // is resolved from the instance only; clients never choose a container.
+    Task<ServerShell> OpenShellAsync(
+        ServerRuntimeReference server,
+        IReadOnlyList<string> shell,
+        string? user,
+        CancellationToken cancellationToken);
 }
+
+public sealed record ServerShell(string Service, IInteractiveProcess Process);
 
 public interface IDeploymentStrategyResolver
 {

@@ -4,17 +4,26 @@
  * PlayVia.Api | v1
  * OpenAPI spec version: 1.0.0
  */
+import type { RuntimeCapabilityDto } from './runtimeCapabilityDto'
 import type { ServerAdapterDto } from './serverAdapterDto'
 import type { ServerCardDto } from './serverCardDto'
+import type { ServerConnectionDto } from './serverConnectionDto'
 import type { ServerDefinitionReferenceDto } from './serverDefinitionReferenceDto'
 import type { ServerFeatureDto } from './serverFeatureDto'
+import type { ServerGameVersionDto } from './serverGameVersionDto'
+import type { ServerHostingDto } from './serverHostingDto'
 import type { ServerManagementActionsDto } from './serverManagementActionsDto'
 
 export interface ServerDetailsDto {
   server: ServerCardDto
   definition: ServerDefinitionReferenceDto
   adapter: null | ServerAdapterDto
+  gameVersion: ServerGameVersionDto
+  connection: ServerConnectionDto
+  hosting: ServerHostingDto
   features: ServerFeatureDto[]
+  containerTerminal: RuntimeCapabilityDto
+  resourceMetrics: RuntimeCapabilityDto
   actions: ServerManagementActionsDto
   configurationRevision: number
   /** @nullable */

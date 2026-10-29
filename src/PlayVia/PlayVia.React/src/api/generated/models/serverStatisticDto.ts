@@ -5,15 +5,18 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { MetricState } from './metricState'
+import type { ServerFeatureDto } from './serverFeatureDto'
 
-export interface ServerPlayersDto {
+export interface ServerStatisticDto {
+  feature: ServerFeatureDto
   state: MetricState
   /** @nullable */
-  onlinePlayers: number | null
+  value: number | null
   /** @nullable */
-  maxPlayers: number | null
-  names: string[]
-  namesSupported: boolean
+  maximum: number | null
+  items: string[]
   /** @nullable */
   message: string | null
+  /** @nullable */
+  observedAt: string | null
 }

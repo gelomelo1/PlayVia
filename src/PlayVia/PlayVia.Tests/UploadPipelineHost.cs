@@ -344,7 +344,10 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
         return Task.FromResult(OnExec?.Invoke(arguments) ?? RunFileCommand(arguments));
     }
 
-    public Task<ContainerCommandResult> RunUtilityAsync(
+    // Runs before a utility command, for example to simulate a slow container.
+    public Func<CancellationToken, Task>? BeforeUtility { get; set; }
+
+    public async Task<ContainerCommandResult> RunUtilityAsync(
         ContainerDeployment deployment,
         string service,
         IReadOnlyList<string> arguments,
@@ -352,7 +355,12 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
         CancellationToken cancellationToken)
     {
         Commands.Add(("run", arguments));
-        return Task.FromResult(OnExec?.Invoke(arguments) ?? RunFileCommand(arguments));
+        if (BeforeUtility is not null)
+        {
+            await BeforeUtility(cancellationToken);
+        }
+
+        return OnExec?.Invoke(arguments) ?? RunFileCommand(arguments);
     }
 
     public async Task CopyToServiceAsync(
@@ -497,6 +505,47 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
 
     public Task<string> GetDiagnosticsAsync(ContainerDeployment deployment, int maxBytes, CancellationToken cancellationToken) =>
         Task.FromResult("diagnostics");
+
+    // Container output of the game service (the server log).
+    public string LogText { get; set; } = string.Empty;
+    public List<(string Service, IReadOnlyList<string> Arguments, string? User, FakeInteractiveProcess Process)> ExecSessions { get; } = [];
+    public List<FakeInteractiveProcess> LogFollowers { get; } = [];
+
+    public Task<string> ReadLogsAsync(
+        ContainerDeployment deployment,
+        string service,
+        int tail,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        Calls.Add("logs");
+        return Task.FromResult(LogText);
+    }
+
+    public Task<IInteractiveProcess> FollowLogsAsync(
+        ContainerDeployment deployment,
+        string service,
+        int tail,
+        CancellationToken cancellationToken)
+    {
+        var process = new FakeInteractiveProcess();
+        process.Emit(LogText);
+        LogFollowers.Add(process);
+        return Task.FromResult<IInteractiveProcess>(process);
+    }
+
+    public Task<IInteractiveProcess> StartExecSessionAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        CancellationToken cancellationToken)
+    {
+        var process = new FakeInteractiveProcess { Respond = input => input + "$ " };
+        process.Emit("$ ");
+        ExecSessions.Add((service, arguments, user, process));
+        return Task.FromResult<IInteractiveProcess>(process);
+    }
 
     public Task RemoveAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
     {

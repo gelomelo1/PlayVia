@@ -32,11 +32,19 @@ public sealed class ServerLifecycleOptions
     public TimeSpan FileCommandTimeout { get; set; } = TimeSpan.FromMinutes(2);
     public int MaxConsoleOutputCharacters { get; set; } = 8000;
 
-    // Player-count history: at most one sample per server per interval, kept
-    // for the retention period; each collector run handles a bounded batch.
-    public TimeSpan PlayerHistoryInterval { get; set; } = TimeSpan.FromMinutes(5);
+    // Upper bound for listing a server's mods or worlds in a request,
+    // including inspecting the runtime and a temporary utility container.
+    public TimeSpan ContentListingTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
+    // Metric history (player count, CPU and memory): at most one sample set
+    // per server per interval, kept for the retention period; each collector
+    // run handles a bounded batch.
+    public TimeSpan MetricSampleInterval { get; set; } = TimeSpan.FromMinutes(5);
     public TimeSpan MetricRetention { get; set; } = TimeSpan.FromDays(7);
     public int MaxHistoryServersPerRun { get; set; } = 50;
+
+    // Lines returned by one server log request.
+    public int MaxLogLines { get; set; } = 500;
 
     public void Validate()
     {
@@ -48,9 +56,9 @@ public sealed class ServerLifecycleOptions
             GracefulStopTimeout <= TimeSpan.Zero || ShutdownWarningDuration < TimeSpan.Zero ||
             ShutdownWarningDuration + GracefulStopTimeout + ReadinessTimeout >= OperationTimeout ||
             ConsoleCommandTimeout <= TimeSpan.Zero || FileCommandTimeout <= TimeSpan.Zero ||
-            MaxConsoleOutputCharacters <= 0 ||
-            PlayerHistoryInterval < TimeSpan.FromMinutes(1) || MetricRetention < TimeSpan.FromDays(1) ||
-            MaxHistoryServersPerRun <= 0)
+            MaxConsoleOutputCharacters <= 0 || ContentListingTimeout <= TimeSpan.Zero ||
+            MetricSampleInterval < TimeSpan.FromMinutes(1) || MetricRetention < TimeSpan.FromDays(1) ||
+            MaxHistoryServersPerRun <= 0 || MaxLogLines is < 1 or > 1000)
         {
             throw new InvalidOperationException("ServerLifecycle configuration is invalid.");
         }

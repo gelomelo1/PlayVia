@@ -35,6 +35,24 @@ public sealed record ConsoleCommandPlan(
     public bool IsAllowed => Arguments is not null;
 }
 
+public enum WhitelistAction
+{
+    Add = 0,
+    Remove = 1,
+    Enable = 2,
+    Disable = 3
+}
+
+public enum OperatorAction
+{
+    Grant = 0,
+    Revoke = 1
+}
+
+public sealed record GameOperator(string Name, int? Level);
+
+public sealed record GameActionOutcome(bool? Succeeded, string Message);
+
 // Directories inside the game service, resolved by the adapter. Absolute
 // container paths; never host paths.
 public sealed record ContentLayout(

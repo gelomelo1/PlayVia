@@ -1,6 +1,6 @@
-import type { ContentUploadLimitsDto } from '../../api/generated/models'
-import { formatBytes } from '../../utils/format'
-import { getApiProblem } from '../../utils/api-problem'
+import type { ContentUploadLimitsDto } from '../api/generated/models'
+import { formatBytes } from './format'
+import { getApiProblem } from './api-problem'
 
 /** One message per issue, e.g. each invalid file of an archive. */
 export function describeProblem(error: unknown, fallback: string) {

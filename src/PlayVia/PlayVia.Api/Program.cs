@@ -16,6 +16,7 @@ using PlayVia.Infrastructure.Authentication;
 using Hangfire;
 using PlayVia.Api.Extensions;
 using PlayVia.Api.Middleware;
+using PlayVia.Api.Realtime;
 using PlayVia.Application.Dtos.Games;
 using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
@@ -48,6 +49,17 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddOpenApi(options =>
 {
+    // The WebSocket session frames are not REST operations; their schemas are
+    // published as components so the generated client can type them.
+    options.AddDocumentTransformer(async (document, context, cancellationToken) =>
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
+        foreach (var type in new[] { typeof(ServerSessionClientMessage), typeof(ServerSessionServerMessage) })
+        {
+            document.Components.Schemas[type.Name] = await context.GetOrCreateSchemaAsync(type, null, cancellationToken);
+        }
+    });
     options.AddSchemaTransformer((schema, context, _) =>
     {
         if (context.JsonTypeInfo.Type == typeof(CreateServerConfigFieldDto) ||
@@ -204,6 +216,8 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 builder.Services.AddAuthorization();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddScoped<ServerTerminalSessionHandler>();
+builder.Services.AddScoped<ServerConsoleSessionHandler>();
 builder.Services.AddScoped<IGameService, GameService>();
 builder.Services.AddScoped<IServerDefinitionService, ServerDefinitionService>();
 builder.Services.AddHealthChecks()
@@ -252,6 +266,8 @@ HangfireRecurringJobs.Register(
     app.Configuration);
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
+// Real-time console sessions; keep-alive pings detect dead connections.
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 app.UseAuthentication();
 // After authentication so per-user policies can partition by the signed-in user.
 app.UseRateLimiter();

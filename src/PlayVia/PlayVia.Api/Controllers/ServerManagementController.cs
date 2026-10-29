@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 using PlayVia.Api.Extensions;
 using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
@@ -37,15 +36,29 @@ public sealed class ServerManagementController(
         return details is null ? NotFound() : Ok(details);
     }
 
-    /// <summary>Returns live metrics read from the running server; unsupported metrics are explained.</summary>
-    [HttpGet("metrics")]
-    [ProducesResponseType(typeof(ServerMetricsDto), StatusCodes.Status200OK)]
+    /// <summary>
+    /// Returns every query-type adapter feature (live game statistics) in registry order with its
+    /// value read from the running server; unsupported and unavailable features are explained.
+    /// </summary>
+    [HttpGet("statistics")]
+    [ProducesResponseType(typeof(ServerLiveStatisticsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public Task<ActionResult<ServerMetricsDto>> GetMetrics(Guid serverId, CancellationToken cancellationToken) =>
-        RunAsync(userId => management.GetMetricsAsync(userId, serverId, cancellationToken));
+    public Task<ActionResult<ServerLiveStatisticsDto>> GetStatistics(Guid serverId, CancellationToken cancellationToken) =>
+        RunAsync(userId => management.GetStatisticsAsync(userId, serverId, cancellationToken));
 
-    /// <summary>Returns recorded observations of a metric for the last hours (default 24).</summary>
+    /// <summary>Returns the latest CPU and memory measurement of the server's containers.</summary>
+    [HttpGet("resources")]
+    [ProducesResponseType(typeof(ServerResourceUsageDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<ActionResult<ServerResourceUsageDto>> GetResourceUsage(Guid serverId, CancellationToken cancellationToken) =>
+        RunAsync(userId => management.GetResourceUsageAsync(userId, serverId, cancellationToken));
+
+    /// <summary>
+    /// Returns recorded observations of a metric (player-count, cpu-percent or memory-bytes)
+    /// for the last hours (default 24).
+    /// </summary>
     [HttpGet("metrics/history")]
     [ProducesResponseType(typeof(ServerMetricHistoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -57,22 +70,6 @@ public sealed class ServerManagementController(
         [FromQuery] int hours = 24,
         CancellationToken cancellationToken = default) =>
         RunAsync(userId => management.GetHistoryAsync(userId, serverId, metric, hours, cancellationToken));
-
-    /// <summary>Runs a game console command through the server's adapter (never a shell).</summary>
-    [HttpPost("console")]
-    [EnableRateLimiting("server-console")]
-    [ProducesResponseType(typeof(ConsoleCommandResultDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
-    public Task<ActionResult<ConsoleCommandResultDto>> ExecuteCommand(
-        Guid serverId,
-        ConsoleCommandRequest request,
-        CancellationToken cancellationToken) =>
-        RunAsync(userId => management.ExecuteCommandAsync(userId, serverId, request, cancellationToken));
 
     /// <summary>Returns the managed configuration fields with their current values.</summary>
     [HttpGet("configuration")]

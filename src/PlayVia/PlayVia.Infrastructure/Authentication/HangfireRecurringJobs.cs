@@ -26,8 +26,10 @@ public static class HangfireRecurringJobs
             new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 
         // Bounded per run; samples are written at most once per configured interval.
-        recurringJobManager.AddOrUpdate<IPlayerHistoryJob>(
-            "playvia:player-history",
+        // It replaces the player-count-only job of earlier versions.
+        recurringJobManager.RemoveIfExists("playvia:player-history");
+        recurringJobManager.AddOrUpdate<IServerMetricSamplingJob>(
+            "playvia:metric-sampling",
             "default",
             job => job.ExecuteAsync(CancellationToken.None),
             Cron.Minutely(),

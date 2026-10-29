@@ -13,23 +13,25 @@ import type { ServerShutdownRequest } from '../api/generated/models'
 import { InlineAlert } from '../components/Common/InlineAlert'
 import { NotFoundMessage } from '../components/Common/NotFoundMessage'
 import { MyServersBackupsSection } from '../components/MyServersDetails/MyServersBackupsSection'
+import { MyServersBillingSection } from '../components/MyServersDetails/MyServersBillingSection'
+import { MyServersConfigSection } from '../components/MyServersDetails/MyServersConfigSection'
 import { MyServersDetailsTabs } from '../components/MyServersDetails/MyServersDetailsTabs'
-import {
-  isDetailsTab,
-  type DetailsTab,
-} from '../components/MyServersDetails/details-tabs'
 import { MyServersDetailsSkeleton } from '../components/MyServersDetails/MyServersDetailsSkeleton'
 import { MyServersGeneralSection } from '../components/MyServersDetails/MyServersGeneralSection'
 import { MyServersHeaderSection } from '../components/MyServersDetails/MyServersHeaderSection'
 import { MyServersManagementSection } from '../components/MyServersDetails/MyServersManagementSection'
-import { MyServersModsSection } from '../components/MyServersDetails/MyServersModsSection'
 import { MyServersPerformanceSection } from '../components/MyServersDetails/MyServersPerformanceSection'
-import { MyServersWorldsSection } from '../components/MyServersDetails/MyServersWorldsSection'
 import {
   ShutdownDialog,
   type ShutdownKind,
 } from '../components/MyServersDetails/ShutdownDialog'
 import { UUID_PATTERN } from '../constants/guid-regex'
+import {
+  isDetailsTab,
+  isManagementTab,
+  type DetailsTab,
+  type ManagementTab,
+} from '../constants/server-details-tabs'
 import { usePreferencesStore } from '../contexts/preferences-store'
 import { usePollingRefresh } from '../hooks/use-polling-refresh'
 import { createIdempotencyKey, getApiProblem } from '../utils/api-problem'
@@ -52,6 +54,10 @@ export function MyServersDetailsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab')
   const tab: DetailsTab = isDetailsTab(requestedTab) ? requestedTab : 'general'
+  const requestedSection = searchParams.get('section')
+  const section: ManagementTab = isManagementTab(requestedSection)
+    ? requestedSection
+    : 'cli'
   const preferredSeconds = usePreferencesStore(
     (state) => state.serverRefreshIntervalSeconds,
   )
@@ -170,6 +176,8 @@ export function MyServersDetailsPage() {
 
   const selectTab = (next: DetailsTab) =>
     setSearchParams(next === 'general' ? {} : { tab: next }, { replace: true })
+  const selectSection = (next: ManagementTab) =>
+    setSearchParams({ tab: 'management', section: next }, { replace: true })
 
   return (
     <div className="mx-auto flex w-full max-w-screen-xl flex-1 flex-col px-4 py-6 sm:px-6">
@@ -231,11 +239,7 @@ export function MyServersDetailsPage() {
         </div>
       )}
 
-      <MyServersDetailsTabs
-        active={tab}
-        features={data.features}
-        onChange={selectTab}
-      />
+      <MyServersDetailsTabs active={tab} onChange={selectTab} />
 
       <section
         id={`server-panel-${tab}`}
@@ -247,16 +251,26 @@ export function MyServersDetailsPage() {
         {tab === 'performance' && (
           <MyServersPerformanceSection details={data} />
         )}
+        {tab === 'billing' && (
+          <MyServersBillingSection hosting={data.hosting} />
+        )}
+        {tab === 'backup' && <MyServersBackupsSection serverId={serverId} />}
+        {tab === 'config' && (
+          <MyServersConfigSection
+            serverId={serverId}
+            busy={data.server.currentOperation !== null}
+            onNotice={setNotice}
+          />
+        )}
         {tab === 'management' && (
-          <MyServersManagementSection details={data} onNotice={setNotice} />
+          <MyServersManagementSection
+            details={data}
+            active={section}
+            onChange={selectSection}
+            onNotice={setNotice}
+            onOpenConfig={() => selectTab('config')}
+          />
         )}
-        {tab === 'mods' && (
-          <MyServersModsSection details={data} onNotice={setNotice} />
-        )}
-        {tab === 'worlds' && (
-          <MyServersWorldsSection details={data} onNotice={setNotice} />
-        )}
-        {tab === 'backups' && <MyServersBackupsSection serverId={serverId} />}
       </section>
 
       <ShutdownDialog

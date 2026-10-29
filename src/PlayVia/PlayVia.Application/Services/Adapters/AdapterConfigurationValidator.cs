@@ -71,9 +71,13 @@ public sealed partial class AdapterConfigurationValidator(
         foreach (var key in configuration.Features)
         {
             var feature = registered.Features.FirstOrDefault(item => item.Key == key);
-            if (feature is null || !adapter.ImplementedFeatures.Contains(key))
+            if (feature is null)
             {
                 issues.Add(Issue("feature_not_registered", $"The feature '{Shorten(key)}' is not registered for the adapter '{registered.Name}'.", "adapter.features"));
+            }
+            else if (!adapter.ImplementedFeatures.Contains(key))
+            {
+                issues.Add(Issue("feature_not_implemented", $"{feature.Name} is registered, but the adapter '{registered.Name}' has no implementation of it. {feature.Requirements}", "adapter.features"));
             }
             else if (feature.Status != RegistryStatus.Available)
             {

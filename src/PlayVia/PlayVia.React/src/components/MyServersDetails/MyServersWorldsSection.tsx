@@ -12,7 +12,7 @@ import { formatDateTime } from '../../utils/format'
 import { invalidateServerQueries } from '../../utils/server-queries'
 import { BackupDecisionDialog } from './BackupDecisionDialog'
 import { ContentUploadForm } from './ContentUploadForm'
-import { describeProblem } from './content-utils'
+import { describeProblem } from '../../utils/server-content'
 import { FeatureNotice } from './FeatureNotice'
 
 const WORLD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/

@@ -147,7 +147,8 @@ function CompactVersionCard({
 
   return (
     <article
-      className={`rounded-lg border bg-card px-4 py-3 transition-colors ${
+      id={`version-${version.id}`}
+      className={`scroll-mt-20 rounded-lg border bg-card px-4 py-3 transition-colors ${
         recommended || expanded
           ? 'border-primary/50'
           : 'border-border hover:border-primary/40'

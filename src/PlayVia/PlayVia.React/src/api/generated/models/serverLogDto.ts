@@ -4,15 +4,12 @@
  * PlayVia.Api | v1
  * OpenAPI spec version: 1.0.0
  */
-import type { MetricState } from './metricState'
+import type { ServerFeatureDto } from './serverFeatureDto'
 
-export interface ServerMetricDto {
-  key: string
-  label: string
-  unit: string
-  state: MetricState
-  /** @nullable */
-  value: number | null
+export interface ServerLogDto {
+  feature: ServerFeatureDto
+  lines: string[]
+  truncated: boolean
   /** @nullable */
   message: string | null
   /** @nullable */

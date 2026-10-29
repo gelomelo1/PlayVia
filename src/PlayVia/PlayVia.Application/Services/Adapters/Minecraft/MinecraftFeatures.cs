@@ -211,12 +211,68 @@ public sealed class MinecraftGameCommandsFeature : IMinecraftFeature
             : MinecraftRequirements.Verified(Key, "Commands are sent through rcon-cli inside the game container.");
 }
 
-public sealed class MinecraftContainerCommandsFeature : IMinecraftFeature
+// Administration through the console: one validated command per action.
+public sealed class MinecraftPlayerKickFeature : IMinecraftFeature
 {
-    public string Key => FeatureKeys.ContainerCommands;
+    public string Key => FeatureKeys.PlayerKick;
 
     public FeatureEvaluation Evaluate(MinecraftRuntime runtime) =>
-        MinecraftRequirements.Unsupported(Key, "PlayVia does not offer container shell access.");
+        MinecraftRequirements.ConsoleProblem(runtime) is { } problem
+            ? MinecraftRequirements.Unsupported(Key, problem)
+            : MinecraftRequirements.Verified(Key, "Players are kicked with the kick command through rcon-cli.");
+}
+
+public sealed class MinecraftWhitelistFeature : IMinecraftFeature
+{
+    public string Key => FeatureKeys.Whitelist;
+
+    public FeatureEvaluation Evaluate(MinecraftRuntime runtime) =>
+        MinecraftRequirements.ConsoleProblem(runtime) is { } problem
+            ? MinecraftRequirements.Unsupported(Key, problem)
+            : MinecraftRequirements.Verified(Key, "Managed with the whitelist command through rcon-cli.");
+}
+
+public sealed class MinecraftPlayerMessagesFeature : IMinecraftFeature
+{
+    public string Key => FeatureKeys.PlayerMessages;
+
+    public FeatureEvaluation Evaluate(MinecraftRuntime runtime) =>
+        MinecraftRequirements.ConsoleProblem(runtime) is { } problem
+            ? MinecraftRequirements.Unsupported(Key, problem)
+            : MinecraftRequirements.Verified(Key, "Sent with the say and tell commands through rcon-cli.");
+}
+
+// op and deop change permissions; the list is read from ops.json, whose
+// location is known only for the itzg layout.
+public sealed class MinecraftOperatorsFeature : IMinecraftFeature
+{
+    public string Key => FeatureKeys.Operators;
+
+    public FeatureEvaluation Evaluate(MinecraftRuntime runtime)
+    {
+        if (MinecraftRequirements.ConsoleProblem(runtime) is { } problem)
+        {
+            return MinecraftRequirements.Unsupported(Key, problem);
+        }
+
+        return runtime.Layout is null
+            ? MinecraftRequirements.Unsupported(Key,
+                "PlayVia knows where ops.json is stored only for the itzg/minecraft-server folder layout.")
+            : MinecraftRequirements.Verified(Key,
+                $"Changed with op and deop through rcon-cli; listed from {runtime.Layout.DataDirectory}/ops.json.");
+    }
+}
+
+// The itzg image writes the server log to the container output.
+public sealed class MinecraftServerLogsFeature : IMinecraftFeature
+{
+    public string Key => FeatureKeys.ServerLogs;
+
+    public FeatureEvaluation Evaluate(MinecraftRuntime runtime) =>
+        runtime.IsItzgImage
+            ? MinecraftRequirements.Verified(Key, "The itzg/minecraft-server image writes the game log to the container output.")
+            : MinecraftRequirements.Unsupported(Key,
+                "PlayVia can only verify that the itzg/minecraft-server image writes the game log to the container output.");
 }
 
 public sealed class MinecraftManagedConfigurationFeature : IMinecraftFeature

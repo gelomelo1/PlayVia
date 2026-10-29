@@ -3,14 +3,19 @@ using PlayVia.Domain.Enums;
 
 namespace PlayVia.Application.Interfaces;
 
-// The server details page: details, live and historical metrics, the game
-// console, managed configuration and shutdown options. Every method is
-// scoped to the owner; another owner's server behaves exactly like a missing one.
+// The server details page: details, live statistics, resource usage and
+// metric history, the game console, managed configuration and shutdown
+// options. Every method is scoped to the owner; another owner's server
+// behaves exactly like a missing one.
 public interface IServerManagementService
 {
     Task<ServerDetailsDto?> GetDetailsAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
 
-    Task<ServerMetricsDto> GetMetricsAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+    // Every query-type adapter feature with its live (or latest recorded) value.
+    Task<ServerLiveStatisticsDto> GetStatisticsAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+
+    // The latest CPU and memory measurement of the server's containers.
+    Task<ServerResourceUsageDto> GetResourceUsageAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
 
     Task<ServerMetricHistoryDto> GetHistoryAsync(
         Guid ownerUserId,
@@ -19,6 +24,7 @@ public interface IServerManagementService
         int hours,
         CancellationToken cancellationToken);
 
+    // One game console command (used by the real-time console session).
     Task<ConsoleCommandResultDto> ExecuteCommandAsync(
         Guid ownerUserId,
         Guid serverId,
@@ -44,6 +50,26 @@ public interface IServerManagementService
     Task CancelOperationAsync(Guid ownerUserId, Guid serverId, Guid operationId, CancellationToken cancellationToken);
 
     Task<ServerBackupsDto> GetBackupsAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+}
+
+// Administrative adapter features of a running server: kicking players,
+// messages, whitelist, operators and the server log. Reads report the
+// feature's availability instead of failing; changes require the feature.
+public interface IServerAdministrationService
+{
+    Task<GameActionResultDto> KickAsync(Guid ownerUserId, Guid serverId, KickPlayerRequest request, CancellationToken cancellationToken);
+
+    Task<GameActionResultDto> SendMessageAsync(Guid ownerUserId, Guid serverId, SendMessageRequest request, CancellationToken cancellationToken);
+
+    Task<ServerWhitelistDto> GetWhitelistAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+
+    Task<GameActionResultDto> ChangeWhitelistAsync(Guid ownerUserId, Guid serverId, WhitelistChangeRequest request, CancellationToken cancellationToken);
+
+    Task<ServerOperatorsDto> GetOperatorsAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+
+    Task<GameActionResultDto> ChangeOperatorAsync(Guid ownerUserId, Guid serverId, OperatorChangeRequest request, CancellationToken cancellationToken);
+
+    Task<ServerLogDto> GetLogAsync(Guid ownerUserId, Guid serverId, int lines, CancellationToken cancellationToken);
 }
 
 // Mods and worlds in a server's persistent storage.
@@ -96,18 +122,19 @@ public interface IServerManagementRepository
         DateTimeOffset to,
         CancellationToken cancellationToken);
 
-    // Running servers whose version verified the feature and whose newest
-    // sample of the metric is older than sampledBefore (or missing).
-    Task<IReadOnlyList<ServerMonitorRequest>> GetSamplingCandidatesAsync(
-        string featureKey,
+    Task<MetricPointDto?> GetLatestMetricSampleAsync(
+        Guid serverId,
         string metric,
+        CancellationToken cancellationToken);
+
+    // Running servers without any sample newer than sampledBefore.
+    Task<IReadOnlyList<MetricSamplingCandidate>> GetSamplingCandidatesAsync(
         DateTimeOffset sampledBefore,
         int maxServers,
         CancellationToken cancellationToken);
 
     Task AddMetricSamplesAsync(
-        string metric,
-        IReadOnlyList<(Guid ServerId, DateTimeOffset ObservedAt, double Value)> samples,
+        IReadOnlyList<MetricSample> samples,
         CancellationToken cancellationToken);
 
     Task<int> DeleteMetricSamplesAsync(DateTimeOffset olderThan, int maxRows, CancellationToken cancellationToken);
@@ -137,8 +164,9 @@ public interface IServerUploadStore
     Task DeleteAsync(Guid uploadId, CancellationToken cancellationToken);
 }
 
-// Records the player count of running servers that verified player history.
-public interface IPlayerHistoryJob
+// Records CPU and memory of running servers and the player count of servers
+// that verified player history.
+public interface IServerMetricSamplingJob
 {
     Task ExecuteAsync(CancellationToken cancellationToken);
 }

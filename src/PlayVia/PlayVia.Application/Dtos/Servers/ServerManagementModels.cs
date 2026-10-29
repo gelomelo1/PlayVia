@@ -25,7 +25,15 @@ public sealed record ServerManagementContext(
     IReadOnlyList<VersionFeatureEntry> VersionFeatures,
     // Adapters registered for the game; used to describe unknown features.
     IReadOnlyList<RegisteredAdapter> GameAdapters,
-    DateTimeOffset? CurrentOperationCancellationRequestedAt);
+    DateTimeOffset? CurrentOperationCancellationRequestedAt,
+    // The deployment target's infrastructure provider, if it has one.
+    string? HostingProviderName = null);
+
+// A running server due for metric samples; the player count is recorded only
+// when its version verified player history.
+public sealed record MetricSamplingCandidate(ServerMonitorRequest Request, bool RecordsPlayerCount);
+
+public sealed record MetricSample(Guid ServerId, string Metric, DateTimeOffset ObservedAt, double Value);
 
 public enum ContentAction
 {

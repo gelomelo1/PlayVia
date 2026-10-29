@@ -26,13 +26,16 @@ public sealed class AdapterRegistryRepository(PlayViaDbContext database) : IAdap
                 adapter.Status,
                 adapter.SupportedGames,
                 adapter.Features
-                    .OrderBy(feature => feature.Key)
+                    .OrderBy(feature => feature.DisplayOrder)
+                    .ThenBy(feature => feature.Key)
                     .Select(feature => new RegisteredFeature(
                         feature.Id,
                         feature.Key,
                         feature.Name,
                         feature.Description,
                         feature.Category,
+                        feature.Kind,
+                        feature.DisplayOrder,
                         feature.Status,
                         feature.Requirements,
                         feature.Unit))

@@ -5,6 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export interface ConsoleCommandRequest {
-  command: string
+export interface KickPlayerRequest {
+  player: string
+  /** @nullable */
+  message: string | null
 }

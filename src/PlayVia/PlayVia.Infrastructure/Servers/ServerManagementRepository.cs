@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
+using PlayVia.Application.Services.Adapters;
 using PlayVia.Domain.Entities;
 using PlayVia.Domain.Enums;
 using PlayVia.Infrastructure.Persistence;
@@ -42,6 +43,9 @@ public sealed class ServerManagementRepository(
                     : instance.ServerDefinitionVersion.GameAdapter.Key,
                 instance.ServerDefinitionVersion.AdapterConfigurationJson,
                 instance.ServerDefinitionVersion.FeaturesVerifiedAt,
+                HostingProviderName = instance.DeploymentTarget.HostingProvider == null
+                    ? null
+                    : instance.DeploymentTarget.HostingProvider.Name,
                 Features = instance.ServerDefinitionVersion.Features
                     .Select(feature => new VersionFeatureEntry(
                         feature.AdapterFeature.Key, feature.Verification, feature.Reason))
@@ -66,7 +70,8 @@ public sealed class ServerManagementRepository(
             row.FeaturesVerifiedAt,
             row.Features,
             adapters.Where(adapter => adapter.SupportedGames.Contains(gameKey)).ToArray(),
-            card.LatestOperation?.CancellationRequestedAt);
+            card.LatestOperation?.CancellationRequestedAt,
+            row.HostingProviderName);
     }
 
     public async Task<IReadOnlyList<MetricPointDto>> GetMetricSamplesAsync(
@@ -86,9 +91,18 @@ public sealed class ServerManagementRepository(
             .Select(sample => new MetricPointDto(sample.ObservedAt, sample.Value))
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<ServerMonitorRequest>> GetSamplingCandidatesAsync(
-        string featureKey,
+    public async Task<MetricPointDto?> GetLatestMetricSampleAsync(
+        Guid serverId,
         string metric,
+        CancellationToken cancellationToken) =>
+        await database.ServerMetricSamples
+            .AsNoTracking()
+            .Where(sample => sample.ServerInstanceId == serverId && sample.Metric == metric)
+            .OrderByDescending(sample => sample.ObservedAt)
+            .Select(sample => new MetricPointDto(sample.ObservedAt, sample.Value))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<MetricSamplingCandidate>> GetSamplingCandidatesAsync(
         DateTimeOffset sampledBefore,
         int maxServers,
         CancellationToken cancellationToken)
@@ -98,10 +112,7 @@ public sealed class ServerManagementRepository(
             .Where(instance => instance.DeletedAt == null &&
                                instance.RuntimeState == ServerRuntimeState.Running &&
                                instance.RuntimeId != null)
-            .Where(instance => instance.ServerDefinitionVersion.Features.Any(feature =>
-                feature.AdapterFeature.Key == featureKey && feature.Verification == FeatureVerification.Verified))
-            .Where(instance => !instance.MetricSamples.Any(sample =>
-                sample.Metric == metric && sample.ObservedAt >= sampledBefore))
+            .Where(instance => !instance.MetricSamples.Any(sample => sample.ObservedAt >= sampledBefore))
             .OrderBy(instance => instance.Id)
             .Take(maxServers)
             .Select(instance => new
@@ -109,23 +120,27 @@ public sealed class ServerManagementRepository(
                 instance.Id,
                 instance.DeploymentTarget.HostingMode,
                 instance.RuntimeId,
-                instance.ServerDefinitionVersion.MonitoringConfigurationJson
+                instance.ServerDefinitionVersion.MonitoringConfigurationJson,
+                RecordsPlayerCount = instance.ServerDefinitionVersion.Features.Any(feature =>
+                    feature.AdapterFeature.Key == FeatureKeys.PlayerHistory &&
+                    feature.Verification == FeatureVerification.Verified)
             })
             .ToListAsync(cancellationToken);
 
         return rows
-            .Select(row => new ServerMonitorRequest(
-                row.Id,
-                row.HostingMode,
-                row.RuntimeId,
-                true,
-                monitorRegistry.Parse(row.MonitoringConfigurationJson).Configuration))
+            .Select(row => new MetricSamplingCandidate(
+                new ServerMonitorRequest(
+                    row.Id,
+                    row.HostingMode,
+                    row.RuntimeId,
+                    true,
+                    monitorRegistry.Parse(row.MonitoringConfigurationJson).Configuration),
+                row.RecordsPlayerCount))
             .ToArray();
     }
 
     public async Task AddMetricSamplesAsync(
-        string metric,
-        IReadOnlyList<(Guid ServerId, DateTimeOffset ObservedAt, double Value)> samples,
+        IReadOnlyList<MetricSample> samples,
         CancellationToken cancellationToken)
     {
         if (samples.Count == 0)
@@ -137,7 +152,7 @@ public sealed class ServerManagementRepository(
         database.ServerMetricSamples.AddRange(samples.Select(sample => new ServerMetricSample
         {
             ServerInstanceId = sample.ServerId,
-            Metric = metric,
+            Metric = sample.Metric,
             ObservedAt = sample.ObservedAt,
             Value = sample.Value
         }));

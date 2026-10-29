@@ -3,16 +3,17 @@ using PlayVia.Application.Dtos.Servers;
 
 namespace PlayVia.Application.Services;
 
-// Shares one live-metrics read per server for a short time, so several open
+// Shares one live-statistics read per server for a short time, so several open
 // pages or fast polling never multiply console commands against a server.
 public sealed class ServerMetricsCache(ServerLifecycleOptions options, TimeProvider timeProvider)
 {
     private readonly ConcurrentDictionary<Guid, Entry> entries = new();
 
-    public Task<ServerMetricsDto> GetOrAddAsync(
+    public Task<ServerLiveStatisticsDto> GetOrAddAsync(
         Guid serverId,
         string key,
-        Func<Task<ServerMetricsDto>> factory)
+        Func<Task<ServerLiveStatisticsDto>> factory,
+        CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
         foreach (var (id, stale) in entries)
@@ -31,8 +32,9 @@ public sealed class ServerMetricsCache(ServerLifecycleOptions options, TimeProvi
                              !existing.Value.IsFaulted
                 ? existing
                 : new Entry(key, now, factory()));
-        return entry.Value;
+        // Shared work is not bound to one caller; each caller can still stop waiting.
+        return entry.Value.WaitAsync(cancellationToken);
     }
 
-    private sealed record Entry(string Key, DateTimeOffset CreatedAt, Task<ServerMetricsDto> Value);
+    private sealed record Entry(string Key, DateTimeOffset CreatedAt, Task<ServerLiveStatisticsDto> Value);
 }

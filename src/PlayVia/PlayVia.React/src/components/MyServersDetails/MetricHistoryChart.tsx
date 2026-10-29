@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MetricPointDto } from '../../api/generated/models'
 
-interface PlayerHistoryChartProps {
+interface MetricHistoryChartProps {
   points: MetricPointDto[]
   from: string
   to: string
@@ -9,10 +9,12 @@ interface PlayerHistoryChartProps {
   sampleIntervalSeconds: number
   unit: string
   label: string
+  /** Formats axis and tooltip values; defaults to the number and its unit. */
+  formatValue?: (value: number) => string
 }
 
 const HEIGHT = 220
-const MARGIN = { top: 12, right: 16, bottom: 28, left: 40 }
+const MARGIN = { top: 12, right: 16, bottom: 28, left: 64 }
 
 function niceMax(value: number) {
   if (value <= 4) return 4
@@ -35,17 +37,19 @@ function formatTime(ms: number, spanMs: number) {
 }
 
 /**
- * Single-series time chart of recorded observations. Missing samples stay
- * visible as gaps rather than being bridged by a line.
+ * Single-series time chart of recorded observations of one metric (one
+ * measure per chart, one y-axis). Missing samples stay visible as gaps rather
+ * than being bridged by a line.
  */
-export function PlayerHistoryChart({
+export function MetricHistoryChart({
   points,
   from,
   to,
   sampleIntervalSeconds,
   unit,
   label,
-}: PlayerHistoryChartProps) {
+  formatValue,
+}: MetricHistoryChartProps) {
   const container = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(640)
   const [hover, setHover] = useState<number | null>(null)
@@ -133,7 +137,11 @@ export function PlayerHistoryChart({
               textAnchor="end"
               className="fill-muted-foreground text-[11px]"
             >
-              {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+              {formatValue
+                ? formatValue(tick)
+                : Number.isInteger(tick)
+                  ? tick
+                  : tick.toFixed(1)}
             </text>
           </g>
         ))}
@@ -219,7 +227,9 @@ export function PlayerHistoryChart({
             {new Date(active.t).toLocaleString()}
           </p>
           <p className="font-medium text-foreground">
-            {active.v} {unit}
+            {formatValue
+              ? formatValue(active.v)
+              : `${Number.isInteger(active.v) ? active.v : active.v.toFixed(2)} ${unit}`}
           </p>
         </div>
       )}

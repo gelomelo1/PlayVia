@@ -32,6 +32,7 @@ export function StatisticTile({
     <div
       className="rounded-lg border border-border bg-secondary/30 p-4"
       data-testid={`statistic-${feature.key}`}
+      title={feature.requirements || undefined}
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs uppercase tracking-wider text-muted-foreground">
@@ -84,6 +85,11 @@ export function StatisticTile({
       {available && statistic.observedAt && (
         <p className="mt-1 text-[11px] text-muted-foreground">
           Observed {formatDateTime(statistic.observedAt)}
+        </p>
+      )}
+      {!available && feature.requirements && (
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {feature.requirements}
         </p>
       )}
     </div>

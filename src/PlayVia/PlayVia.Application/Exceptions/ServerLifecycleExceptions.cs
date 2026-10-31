@@ -45,7 +45,9 @@ public enum DeploymentFailureKind
     // A file or console operation inside the server's runtime failed.
     CommandFailed = 11,
     // Recreation did not reattach the server's existing persistent storage.
-    StorageMismatch = 12
+    StorageMismatch = 12,
+    // The server's main process ended while it was starting.
+    Exited = 13
 }
 
 // A classified failure of a deployment strategy. Message is a safe summary;

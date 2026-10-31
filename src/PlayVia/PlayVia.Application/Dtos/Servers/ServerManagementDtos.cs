@@ -51,7 +51,9 @@ public sealed record ServerFeatureDto(
     // Safe explanation whenever Availability is not Available.
     string? Reason,
     string Unit,
-    bool RequiresRunningServer);
+    bool RequiresRunningServer,
+    // What the feature needs (from the registry), for example RCON.
+    string Requirements = "");
 
 /// <summary>
 /// A platform capability of the hosting runtime (not of the game adapter),
@@ -88,7 +90,16 @@ public sealed record ServerManagementActionsDto(
     bool ShutdownCountdownSupported,
     // The current operation is a pending operation or a running countdown.
     bool CanCancelCurrentOperation,
-    string? ShutdownNotice);
+    string? ShutdownNotice,
+    // How long players are warned, and how long a graceful stop may take
+    // before the container is forced to stop.
+    int ShutdownWarningSeconds = 300,
+    int GracefulStopTimeoutSeconds = 60,
+    // The longest warning message the owner can add to the countdown.
+    int MaxWarningMessageLength = 0,
+    // Maintenance mode (the container without the game) can be started or ended.
+    bool CanStartMaintenance = false,
+    bool CanStopMaintenance = false);
 
 /// <summary>The game version: as reported by the running server, and as declared by the version.</summary>
 public sealed record ServerGameVersionDto(string? Reported, string? Declared);
@@ -134,6 +145,8 @@ public sealed record ServerDetailsDto(
     // Platform capabilities of the hosting runtime, independent of the adapter.
     RuntimeCapabilityDto ContainerTerminal,
     RuntimeCapabilityDto ResourceMetrics,
+    // The file manager works while the server is stopped as well.
+    RuntimeCapabilityDto FileManager,
     ServerManagementActionsDto Actions,
     long ConfigurationRevision,
     DateTimeOffset? RunningSince,
@@ -241,7 +254,23 @@ public sealed record ServerShutdownRequest(
     ShutdownMode Mode = ShutdownMode.Graceful,
     // Broadcast a five-minute in-game countdown before a graceful shutdown.
     bool WarnPlayers = false,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null,
+    // The owner's message broadcast with every countdown warning.
+    string? WarningMessage = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ServerRestartOptions Options => new(Mode, WarnPlayers, WarningMessage);
+}
+
+/// <summary>
+/// How a running server is shut down when a change needs a restart: a graceful
+/// stop now, a graceful stop after a five-minute in-game warning (with an
+/// optional message), or an immediate kill as an explicit fallback.
+/// </summary>
+public sealed record ServerRestartOptions(
+    ShutdownMode Mode = ShutdownMode.Graceful,
+    bool WarnPlayers = false,
+    string? WarningMessage = null);
 
 /// <summary>
 /// The explicit backup choice of a change to persistent data. The backup is a
@@ -262,7 +291,9 @@ public sealed record UpdateServerConfigurationRequest(
     IReadOnlyDictionary<string, JsonElement> Configuration,
     long ExpectedRevision,
     BackupDecision Backup,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null,
+    // How a running server is restarted to apply the change (graceful when omitted).
+    ServerRestartOptions? Restart = null);
 
 public sealed record ServerContentItemDto(
     string Name,
@@ -292,21 +323,39 @@ public sealed record ServerWorldDto(
 
 public sealed record ServerWorldsDto(
     ServerFeatureDto Feature,
+    // The active world's folder name, as the server's configuration names it.
     string? ActiveWorld,
     IReadOnlyList<ServerWorldDto> Worlds,
     ContentUploadLimitsDto Limits,
-    string? ListingError);
+    string? ListingError,
+    // True when every world keeps its own folder name while it is active;
+    // false when the package fixes the active folder name (ActiveWorld), so
+    // an activated world is stored under that name.
+    bool KeepsWorldNames = false);
 
 public sealed record ModChangeRequest(
     string FileName,
     BackupDecision Backup,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null,
+    ServerRestartOptions? Restart = null);
 
 public sealed record WorldActivationRequest(
     string Name,
     // Confirms that the active world is moved aside (kept, not deleted).
     bool ConfirmReplace,
     BackupDecision Backup,
+    string? IdempotencyKey = null,
+    ServerRestartOptions? Restart = null,
+    // The name the current active world is kept under in the staging folder;
+    // its current folder name when omitted. It must not exist there yet.
+    string? PreviousWorldName = null);
+
+// Deletes a staged mod (file name) or staged world (world name). Active
+// content cannot be deleted; deactivate it or switch worlds first.
+public sealed record StagedContentDeletionRequest(
+    string Name,
+    // Confirms that the staged item is removed permanently.
+    bool ConfirmDelete,
     string? IdempotencyKey = null);
 
 /// <summary>An accepted upload: its validated files are staged by the operation.</summary>
@@ -328,3 +377,27 @@ public sealed record ServerBackupsDto(
     bool IsMock,
     string Notice,
     IReadOnlyList<ServerBackupDto> Backups);
+
+/// <summary>
+/// The message of the day: as configured in the server's configuration file
+/// and as the running server reports it in the server list.
+/// </summary>
+public sealed record ServerMotdDto(
+    ServerFeatureDto Feature,
+    string? Configured,
+    // Formatting removed, as reported by Server List Ping; null when not running or not monitored.
+    string? Live,
+    // Changes are read by the game at startup only, so they need a restart.
+    bool AppliesAfterRestart,
+    // The running server still shows a different MOTD than the configured one.
+    bool RestartPending,
+    int MaxLength,
+    // Set when the feature is available but the file could not be read.
+    string? ReadError,
+    string ApplyBehavior);
+
+public sealed record UpdateMotdRequest(
+    string Motd,
+    // How a running server is restarted to apply the change.
+    ServerRestartOptions? Restart = null,
+    string? IdempotencyKey = null);

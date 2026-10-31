@@ -174,12 +174,13 @@ public sealed class ServerAdministrationAndSessionTests
     {
         await using var server = await CreateAsync();
         var session = await ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
-            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, default));
+            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default));
 
         var (service, arguments, user, process) = Assert.Single(server.Runtime.ExecSessions);
         Assert.Equal("minecraft", service);
-        Assert.Equal(["/bin/sh", "-i"], arguments);
+        Assert.Equal(new ServerSessionOptions().TerminalShell, arguments);
         Assert.Equal("1000:1000", user);
+        Assert.Equal([TerminalSize.Default], process.Sizes);
 
         var received = new List<ServerSessionServerMessage>();
         var gotOutput = new TaskCompletionSource();
@@ -204,6 +205,15 @@ public sealed class ServerAdministrationAndSessionTests
         Assert.Equal(session.Id.ToString(), received[0].SessionId);
         Assert.Equal(["ls\n"], process.Inputs);
 
+        // Terminal output is passed through raw for the browser's terminal emulator.
+        process.Emit("\u001b[2J\u001b[1;1Hnano\u001b[7m GNU nano \u001b[0m");
+        await WaitUntilAsync(() => received.Any(item => item.Data?.Contains("\u001b[7m GNU nano") == true));
+
+        // Window sizes reach the pseudo-terminal; invalid sizes never do.
+        await session.ResizeAsync(new TerminalSize(132, 43), default);
+        Assert.Equal(new TerminalSize(132, 43), process.Sizes.Last());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => session.ResizeAsync(new TerminalSize(9999, 1), default));
+
         // A reconnect gets the buffered output replayed.
         await session.DetachAsync(sink);
         var replayed = new List<ServerSessionServerMessage>();
@@ -223,6 +233,50 @@ public sealed class ServerAdministrationAndSessionTests
         Assert.Equal("terminated", replayed.Last().Code);
     }
 
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The condition was not met in time.");
+            await Task.Delay(20);
+        }
+    }
+
+    [Fact]
+    public async Task TerminalsEndWhenTheOwnerLosesTheServerAndRejectInvalidSizes()
+    {
+        await using var server = await CreateAsync();
+        var invalid = await Assert.ThrowsAsync<ServerRequestException>(() =>
+            ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
+                service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, new TerminalSize(1, 0), default)));
+        Assert.Equal("terminal_size_invalid", invalid.ErrorCode);
+        Assert.Empty(server.Runtime.ExecSessions);
+
+        var session = await ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
+            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default));
+        var messages = new List<ServerSessionServerMessage>();
+        await session.AttachAsync((message, _) => { messages.Add(message); return Task.CompletedTask; }, default);
+        Assert.True(await ScopedAsync<IServerTerminalService, bool>(server, service =>
+            service.AuthorizeAsync(ServerLifecycleHost.Owner, session, default)));
+
+        // Another user can never keep someone else's session alive.
+        Assert.False(await ScopedAsync<IServerTerminalService, bool>(server, service =>
+            service.AuthorizeAsync(ServerLifecycleHost.OtherOwner, session, default)));
+        await session.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("unauthorized", messages.Last().Code);
+        Assert.True(server.Runtime.ExecSessions.Single().Process.Disposed);
+
+        // A stopped server ends the next authorization check as well.
+        var second = await ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
+            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default));
+        await server.RunAsync(service => service.RequestShutdownAsync(
+            ServerLifecycleHost.Owner, server.ServerId, ServerOperationType.Stop, new ServerShutdownRequest(), default));
+        Assert.False(await ScopedAsync<IServerTerminalService, bool>(server, service =>
+            service.AuthorizeAsync(ServerLifecycleHost.Owner, second, default)));
+        Assert.True(second.HasEnded);
+    }
+
     [Fact]
     public async Task TerminalsAreIndependentOfTheGameAdapterButNeedARunningRuntime()
     {
@@ -232,7 +286,7 @@ public sealed class ServerAdministrationAndSessionTests
         await using (var scope = host.CreateScope())
         {
             var session = await scope.ServiceProvider.GetRequiredService<IServerTerminalService>()
-                .OpenAsync(ServerLifecycleHost.Owner, accepted.ServerId, default);
+                .OpenAsync(ServerLifecycleHost.Owner, accepted.ServerId, TerminalSize.Default, default);
             Assert.Equal("game", session.Service);
             await session.TerminateAsync();
         }
@@ -240,7 +294,7 @@ public sealed class ServerAdministrationAndSessionTests
         await using var stopped = await CreateAsync(running: false);
         var exception = await Assert.ThrowsAsync<ServerRequestException>(() =>
             ScopedAsync<IServerTerminalService, ServerTerminalSession>(stopped, service =>
-                service.OpenAsync(ServerLifecycleHost.Owner, stopped.ServerId, default)));
+                service.OpenAsync(ServerLifecycleHost.Owner, stopped.ServerId, TerminalSize.Default, default)));
         Assert.Equal("runtime_unavailable", exception.ErrorCode);
         Assert.Empty(stopped.Runtime.ExecSessions);
     }
@@ -253,17 +307,17 @@ public sealed class ServerAdministrationAndSessionTests
             ["ServerSessions:MaxTerminalSessionsPerServer"] = "1"
         });
         var first = await ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
-            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, default));
+            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default));
 
         var rejected = await Assert.ThrowsAsync<ServerRequestException>(() =>
             ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
-                service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, default)));
+                service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default)));
         Assert.Equal("session_limit_reached", rejected.ErrorCode);
 
         await first.TerminateAsync();
         await first.Completion;
         var second = await ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
-            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, default));
+            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default));
         await second.TerminateAsync();
     }
 
@@ -275,7 +329,7 @@ public sealed class ServerAdministrationAndSessionTests
             ["ServerSessions:TerminalIdleTimeout"] = "00:00:01"
         });
         var session = await ScopedAsync<IServerTerminalService, ServerTerminalSession>(server, service =>
-            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, default));
+            service.OpenAsync(ServerLifecycleHost.Owner, server.ServerId, TerminalSize.Default, default));
         var messages = new List<ServerSessionServerMessage>();
         await session.AttachAsync((message, _) => { messages.Add(message); return Task.CompletedTask; }, default);
 

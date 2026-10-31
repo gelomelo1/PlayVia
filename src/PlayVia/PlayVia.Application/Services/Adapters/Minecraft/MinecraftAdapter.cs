@@ -12,10 +12,18 @@ namespace PlayVia.Application.Services.Adapters.Minecraft;
 // distribution and game version against its Compose service (for the
 // itzg/minecraft-server image: TYPE, VERSION, ENABLE_RCON, LEVEL, UID, GID),
 // derives the trusted folder layout, and delegates each capability to its
-// own feature implementation.
-public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContentAdapter, IGameAdministrationAdapter
+// own feature implementation. Console features use RCON through the image's
+// rcon-cli inside the container: the RCON password is generated and kept by
+// the image in the container and never passes through PlayVia.
+public sealed partial class MinecraftAdapter
+    : IGameRuntimeAdapter, IGameContentAdapter, IGameAdministrationAdapter, IGameFileAdapter, IGameSettingsAdapter
 {
     public const string ItzgDataDirectory = "/data";
+    public const string ServerPropertiesFile = "server.properties";
+    public const string LevelNameProperty = "level-name";
+
+    // The server list shows two lines; Server List Ping reports at most 256 characters.
+    public const int MaxMotdLength = 150;
 
     // Chat and kick messages; Minecraft limits a command line to 256 characters.
     public const int MaxMessageLength = 200;
@@ -46,10 +54,14 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
     {
         this.timeProvider = timeProvider;
         var playerCount = new MinecraftPlayerCountFeature();
-        metrics = [new MinecraftTpsFeature(), new MinecraftMsptFeature(), new MinecraftLoadedEntitiesFeature()];
+        metrics =
+        [
+            new MinecraftTpsFeature(), new MinecraftMsptFeature(), new MinecraftLoadedEntitiesFeature(),
+            new MinecraftLoadedChunksFeature()
+        ];
         IMinecraftFeature[] all =
         [
-            playerCount, playerList, .. metrics, new MinecraftLoadedChunksFeature(),
+            playerCount, playerList, .. metrics, new MinecraftMotdFeature(),
             new MinecraftPlayerHistoryFeature(playerCount), new MinecraftGracefulShutdownFeature(),
             new MinecraftGameCommandsFeature(), new MinecraftPlayerKickFeature(), new MinecraftWhitelistFeature(),
             new MinecraftServerLogsFeature(), new MinecraftPlayerMessagesFeature(), new MinecraftOperatorsFeature(),
@@ -200,9 +212,19 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
                 $"{uid}:{gid}")
             : null;
 
+        // The image writes MOTD and level-name (from LEVEL) to server.properties
+        // on every start only when the environment sets them; otherwise the
+        // file keeps its value.
+        MinecraftPropertySource PropertySource(string variable) =>
+            environment.TryGetValue(variable, out var value)
+                ? IsConfigurable(value) ? MinecraftPropertySource.Configurable : MinecraftPropertySource.Environment
+                : environment.ContainsKey("CUSTOM_SERVER_PROPERTIES") || environment.ContainsKey("SERVER_PROPERTIES")
+                    ? MinecraftPropertySource.Custom
+                    : MinecraftPropertySource.File;
+
         return new MinecraftRuntime(
             configuration.Service, configuration.Features, distribution, gameVersion, image, true, console, hasSlp,
-            layout, unverified);
+            layout, unverified, PropertySource("MOTD"), PropertySource("LEVEL"));
     }
 
     public async Task<IReadOnlyList<MetricReading>> ReadMetricsAsync(
@@ -221,12 +243,6 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
                     "This server definition version does not declare a verified source for this metric.", null));
         }
 
-        readings.Add(new MetricReading(
-            FeatureKeys.LoadedChunks,
-            MetricState.Unsupported,
-            null,
-            features[FeatureKeys.LoadedChunks].Evaluate(MinecraftRuntime.Load(normalizedConfigurationJson)!).Reason,
-            null));
         return readings;
     }
 
@@ -245,9 +261,42 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
     }
 
     public IReadOnlyList<string>? BroadcastCommand(string normalizedConfigurationJson, string message) =>
-        MinecraftRuntime.Load(normalizedConfigurationJson) is { HasConsole: true }
-            ? MinecraftRuntime.ConsoleArguments("say " + message)
+        MinecraftRuntime.Load(normalizedConfigurationJson) is { HasConsole: true } &&
+        message.Trim().Length > 0 && RejectText(message.Trim(), "message_invalid") is null
+            ? MinecraftRuntime.ConsoleArguments("say " + message.Trim())
             : null;
+
+    // rcon-cli reports connection problems on standard error ("Failed to
+    // connect to RCON server" followed by the cause); verified against the
+    // itzg image with a wrong password and a closed port.
+    public string? DescribeConsoleFailure(ContainerCommandResult result)
+    {
+        var error = result.ErrorOutput;
+        if (error.Contains("authentication failed", StringComparison.OrdinalIgnoreCase))
+        {
+            return "The server's RCON rejected the console password (authentication failed). Console features " +
+                   MinecraftRequirements.RconRequirement + "; restart the server so the image sets its password again.";
+        }
+
+        if (error.Contains("connection refused", StringComparison.OrdinalIgnoreCase))
+        {
+            return "The server's RCON is not accepting connections: it is disabled (enable-rcon in server.properties) or " +
+                   "the server is still starting. Console features " + MinecraftRequirements.RconRequirement + ".";
+        }
+
+        if (error.Contains("i/o timeout", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("deadline exceeded", StringComparison.OrdinalIgnoreCase))
+        {
+            return "The server's RCON did not answer in time.";
+        }
+
+        if (result.ExitCode is 126 or 127 || error.Contains("executable file not found", StringComparison.OrdinalIgnoreCase))
+        {
+            return "This container has no rcon-cli, so the RCON console is not available.";
+        }
+
+        return null;
+    }
 
     public ConsoleCommandPlan PlanKick(string normalizedConfigurationJson, string player, string? message)
     {
@@ -331,6 +380,78 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
                 ? Reject(code, "Messages must be a single line without control or formatting characters.")
                 : null;
 
+    // The image writes the RCON password (random unless the package sets one)
+    // to rcon-cli's credential files and to server.properties.
+    public IReadOnlyList<ProtectedServerFile> GetProtectedFiles(string normalizedConfigurationJson)
+    {
+        if (MinecraftRuntime.Load(normalizedConfigurationJson) is not { IsItzgImage: true, Layout: { } layout })
+        {
+            return [];
+        }
+
+        const string reason = "This file holds the server's RCON password.";
+        return
+        [
+            new ProtectedServerFile($"{layout.DataDirectory}/.rcon-cli.env", ProtectedFileAccess.Hidden, [], reason),
+            new ProtectedServerFile($"{layout.DataDirectory}/.rcon-cli.yaml", ProtectedFileAccess.Hidden, [], reason),
+            new ProtectedServerFile(
+                $"{layout.DataDirectory}/{ServerPropertiesFile}",
+                ProtectedFileAccess.RedactedProperties,
+                ["rcon.password"],
+                "server.properties holds the server's RCON password (rcon.password).")
+        ];
+    }
+
+    public MotdSetting? GetMotdSetting(string normalizedConfigurationJson) =>
+        MinecraftRuntime.Load(normalizedConfigurationJson) is { Layout: { } layout } runtime &&
+        new MinecraftMotdFeature().Evaluate(runtime).Verification == FeatureVerification.Verified
+            ? new MotdSetting(runtime.Service, layout.DataDirectory, ServerPropertiesFile, layout.FileOwner, true, MaxMotdLength)
+            : null;
+
+    // Up to two lines; formatting codes (§ and one of 0-9, a-f, k-o, r) are
+    // allowed, other control characters are not.
+    public MotdValidation ValidateMotd(string? motd)
+    {
+        var lines = (motd ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+            .Select(line => line.TrimEnd())
+            .ToArray();
+        var text = string.Join('\n', lines).Trim('\n');
+        if (text.Trim().Length == 0)
+        {
+            return new MotdValidation(null, "motd_required", "Enter a message of the day.");
+        }
+
+        if (text.Length > MaxMotdLength)
+        {
+            return new MotdValidation(null, "motd_too_long", $"The MOTD may have at most {MaxMotdLength} characters.");
+        }
+
+        if (text.Count(character => character == '\n') > 1)
+        {
+            return new MotdValidation(null, "motd_invalid", "The MOTD may have at most two lines.");
+        }
+
+        if (text.Any(character => char.IsControl(character) && character != '\n') ||
+            MotdFormattingPattern().Replace(text, string.Empty).Contains('§'))
+        {
+            return new MotdValidation(null, "motd_invalid",
+                "The MOTD may not contain control characters; '§' must be followed by a formatting code (0-9, a-f, k-o or r).");
+        }
+
+        return new MotdValidation(text, null, null);
+    }
+
+    public string? ReadMotd(string configurationFileContent) =>
+        PropertiesFile.Read(configurationFileContent, "motd");
+
+    public string WriteMotd(string configurationFileContent, string motd) =>
+        PropertiesFile.Write(configurationFileContent, "motd", motd);
+
+    public string DisplayText(string motd) => MotdFormattingPattern().Replace(motd, string.Empty).Trim();
+
+    [GeneratedRegex("§[0-9a-fk-orA-FK-OR]", RegexOptions.CultureInvariant)]
+    private static partial Regex MotdFormattingPattern();
+
     public ContentLayout? GetLayout(string normalizedConfigurationJson) =>
         MinecraftRuntime.Load(normalizedConfigurationJson) is { Layout: { } layout } runtime
             ? new ContentLayout(
@@ -340,7 +461,10 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
                 MinecraftModManagementFeature.ModLoaders.Contains(runtime.Distribution) ? layout.StagedModsDirectory : null,
                 layout.ActiveWorld,
                 layout.StagedWorldsDirectory,
-                layout.FileOwner)
+                layout.FileOwner,
+                runtime.LevelSource == MinecraftPropertySource.File
+                    ? new ServerSettingsFile(runtime.Service, layout.DataDirectory, ServerPropertiesFile, layout.FileOwner)
+                    : null)
             : null;
 
     public Task<ContentValidationResult> ValidateModsAsync(
@@ -357,6 +481,12 @@ public sealed partial class MinecraftAdapter : IGameRuntimeAdapter, IGameContent
 
     public ContentValidationResult ValidateWorld(string normalizedConfigurationJson, IReadOnlyList<PackageFile> files) =>
         MinecraftWorldInspector.Validate(files);
+
+    public string? ReadActiveWorld(string configurationFileContent) =>
+        PropertiesFile.Read(configurationFileContent, LevelNameProperty);
+
+    public string WriteActiveWorld(string configurationFileContent, string worldName) =>
+        PropertiesFile.Write(configurationFileContent, LevelNameProperty, worldName);
 
     private static bool IsConfigurable(string value) => value.Contains("{{", StringComparison.Ordinal);
 

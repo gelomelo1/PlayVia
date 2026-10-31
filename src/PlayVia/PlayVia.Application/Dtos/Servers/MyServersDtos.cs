@@ -52,7 +52,12 @@ public sealed record ServerCardDto(
     ServerOperationProgressDto? LastFailedOperation,
     ServerActionsDto Actions,
     ServerMonitoringDto Monitoring,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    // The latest operation when it succeeded with notes for the owner (for
+    // example a graceful stop that had to be forced), so they stay visible.
+    ServerOperationProgressDto? LastNotedOperation = null,
+    // Since when the server runs in maintenance mode; null otherwise.
+    DateTimeOffset? MaintenanceSince = null);
 
 public sealed record ServerGameDto(
     Guid Id,
@@ -70,7 +75,9 @@ public sealed record ServerActionsDto(
     bool CanStart,
     bool CanStop,
     bool CanDelete,
-    bool CanRestart);
+    bool CanRestart,
+    bool CanStartMaintenance = false,
+    bool CanStopMaintenance = false);
 
 public sealed record ServerMonitoringDto(
     ContainerMonitoringDto Container,

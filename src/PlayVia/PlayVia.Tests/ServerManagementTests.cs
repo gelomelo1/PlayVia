@@ -38,6 +38,18 @@ public sealed class ServerManagementTests
             return await action(scope.ServiceProvider.GetRequiredService<IServerManagementService>());
         }
 
+        public async Task<T> MotdAsync<T>(Func<IServerMotdService, Task<T>> action)
+        {
+            await using var scope = Host.CreateScope();
+            return await action(scope.ServiceProvider.GetRequiredService<IServerMotdService>());
+        }
+
+        public async Task<T> FilesAsync<T>(Func<IServerFileService, Task<T>> action)
+        {
+            await using var scope = Host.CreateScope();
+            return await action(scope.ServiceProvider.GetRequiredService<IServerFileService>());
+        }
+
         public async Task<T> ContentAsync<T>(Func<IServerContentService, Task<T>> action)
         {
             await using var scope = Host.CreateScope();
@@ -51,7 +63,18 @@ public sealed class ServerManagementTests
             return accepted;
         }
 
-        public ValueTask DisposeAsync() => Host.DisposeAsync();
+        // The service's /data for file commands (such as reading
+        // server.properties); worlds and mods use the runtime's file set.
+        public required string Storage { get; init; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Host.DisposeAsync();
+            if (Directory.Exists(Storage))
+            {
+                Directory.Delete(Storage, recursive: true);
+            }
+        }
     }
 
     internal static async Task<Minecraft> CreateAsync(
@@ -62,7 +85,10 @@ public sealed class ServerManagementTests
         string[]? features = null,
         bool running = true,
         IReadOnlyDictionary<string, string?>? settings = null,
-        PublisherType publisher = PublisherType.Community)
+        PublisherType publisher = PublisherType.Community,
+        // Further environment entries of the service, e.g. "LEVEL: \"world\"".
+        string extraEnvironment = "",
+        Action<IServiceCollection>? configure = null)
     {
         var slp = new FakeGameMonitor("minecraft-slp");
         var host = ServerLifecycleHost.Create(
@@ -71,16 +97,19 @@ public sealed class ServerManagementTests
                 services.RemoveAll<IGameMonitor>();
                 services.AddSingleton<IGameMonitor>(new FakeGameMonitor());
                 services.AddSingleton<IGameMonitor>(slp);
+                configure?.Invoke(services);
             },
             settings: settings);
         host.Runtime.ServiceName = "minecraft";
         var versionId = await host.PublishVersionAsync(
             AdapterRegistryTests.MinecraftMonitoring,
-            AdapterRegistryTests.Compose(type, version),
+            AdapterRegistryTests.Compose(type, version, extra: extraEnvironment.Length == 0 ? "" : "      " + extraEnvironment),
             adapter: AdapterRegistryTests.Configuration(distribution, gameVersion, features ?? VanillaFeatures),
             publisher: publisher);
         var accepted = await host.CreateRunningServerAsync(versionId);
-        var minecraft = new Minecraft { Host = host, Slp = slp, ServerId = accepted.ServerId };
+        var storage = Directory.CreateTempSubdirectory("playvia-data-").FullName;
+        host.Runtime.LocalStorage = storage;
+        var minecraft = new Minecraft { Host = host, Slp = slp, ServerId = accepted.ServerId, Storage = storage };
         if (!running)
         {
             await minecraft.RunAsync(service => service.RequestShutdownAsync(
@@ -116,7 +145,11 @@ public sealed class ServerManagementTests
         Assert.Equal("minecraft", details.Adapter!.Key);
         Assert.NotNull(details.Adapter.FeaturesVerifiedAt);
         Assert.Equal(FeatureAvailability.Available, Feature(details, FeatureKeys.Tps).Availability);
-        Assert.Equal(FeatureAvailability.ComingSoon, Feature(details, FeatureKeys.LoadedChunks).Availability);
+        // Registered and implemented, but Vanilla (this version) cannot provide it.
+        var chunks = Feature(details, FeatureKeys.LoadedChunks);
+        Assert.Equal(FeatureAvailability.Unsupported, chunks.Availability);
+        Assert.Equal(FeatureVersionSupport.NotDeclared, chunks.VersionSupport);
+        Assert.Contains("RCON", chunks.Requirements);
         var mods = Feature(details, FeatureKeys.ModManagement);
         Assert.Equal(FeatureAvailability.Unsupported, mods.Availability);
         Assert.Equal(FeatureVersionSupport.NotDeclared, mods.VersionSupport);
@@ -249,7 +282,8 @@ public sealed class ServerManagementTests
         var chunks = Statistic(FeatureKeys.LoadedChunks);
         Assert.Equal(MetricState.Unsupported, chunks.State);
         Assert.Null(chunks.Value);
-        Assert.Contains("do not report loaded chunks", chunks.Message);
+        Assert.Contains("Paper", chunks.Message);
+        Assert.DoesNotContain(server.Runtime.Commands, command => command.Arguments[^1] == "paper chunkinfo");
         Assert.Equal(["Steve", "Alex", "Notch"], Statistic(FeatureKeys.PlayerList).Items);
         // Nothing is recorded yet, so no history value is shown.
         Assert.Equal(MetricState.Unavailable, Statistic(FeatureKeys.PlayerHistory).State);

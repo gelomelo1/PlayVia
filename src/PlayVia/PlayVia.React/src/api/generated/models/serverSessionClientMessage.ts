@@ -14,4 +14,8 @@ export interface ServerSessionClientMessage {
   command?: string | null
   /** @nullable */
   commandId?: number | null
+  /** @nullable */
+  columns?: number | null
+  /** @nullable */
+  rows?: number | null
 }

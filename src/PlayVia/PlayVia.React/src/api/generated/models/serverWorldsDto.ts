@@ -16,4 +16,5 @@ export interface ServerWorldsDto {
   limits: ContentUploadLimitsDto
   /** @nullable */
   listingError: string | null
+  keepsWorldNames?: boolean
 }

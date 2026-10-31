@@ -7,13 +7,15 @@ namespace PlayVia.Application.Services;
 
 // The game console of one running server, reached through its hosting mode's
 // deployment strategy. Arguments come from the adapter, never from a client;
-// failures become safe GameConsoleException messages.
+// failures become safe GameConsoleException messages, explained by the
+// adapter when it recognizes them (for example a disabled RCON).
 public sealed class ServerGameConsole(
     IDeploymentStrategy strategy,
     ServerRuntimeReference server,
     string service,
     ServerLifecycleOptions options,
-    ILogger logger) : IGameConsole
+    ILogger logger,
+    IGameRuntimeAdapter? adapter = null) : IGameConsole
 {
     public async Task<string> ExecuteAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
@@ -29,7 +31,8 @@ public sealed class ServerGameConsole(
             if (result.ExitCode != 0)
             {
                 throw new GameConsoleException(
-                    "The game console did not accept the command. The server may still be starting.");
+                    adapter?.DescribeConsoleFailure(result)
+                    ?? "The game console did not accept the command. The server may still be starting.");
             }
 
             return result.Output.Length <= options.MaxConsoleOutputCharacters

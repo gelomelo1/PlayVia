@@ -23,4 +23,5 @@ export interface ServerFeatureDto {
   reason: string | null
   unit: string
   requiresRunningServer: boolean
+  requirements?: string
 }

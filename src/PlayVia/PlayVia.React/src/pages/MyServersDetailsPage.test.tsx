@@ -27,6 +27,82 @@ const hooks = vi.hoisted(() => ({
   statistics: vi.fn(),
   stop: vi.fn(),
   restart: vi.fn(),
+  files: vi.fn(),
+  deleteFile: vi.fn(),
+}))
+
+/** xterm.js needs a real browser; the tests drive a stand-in terminal. */
+const terminals = vi.hoisted(() => {
+  class FakeTerminal {
+    static instances: FakeTerminal[] = []
+    cols = 80
+    rows = 24
+    written = ''
+    private dataHandlers: ((data: string) => void)[] = []
+    private resizeHandlers: ((size: { cols: number; rows: number }) => void)[] =
+      []
+    constructor() {
+      FakeTerminal.instances.push(this)
+    }
+    loadAddon() {}
+    open() {}
+    focus() {}
+    clear() {}
+    dispose() {}
+    reset() {
+      this.written = ''
+    }
+    write(data: string) {
+      this.written += data
+    }
+    onData(handler: (data: string) => void) {
+      this.dataHandlers.push(handler)
+      return {
+        dispose: () =>
+          (this.dataHandlers = this.dataHandlers.filter(
+            (item) => item !== handler,
+          )),
+      }
+    }
+    onResize(handler: (size: { cols: number; rows: number }) => void) {
+      this.resizeHandlers.push(handler)
+      return {
+        dispose: () =>
+          (this.resizeHandlers = this.resizeHandlers.filter(
+            (item) => item !== handler,
+          )),
+      }
+    }
+    type(data: string) {
+      this.dataHandlers.forEach((handler) => handler(data))
+    }
+    resize(cols: number, rows: number) {
+      this.cols = cols
+      this.rows = rows
+      this.resizeHandlers.forEach((handler) => handler({ cols, rows }))
+    }
+  }
+  return FakeTerminal
+})
+
+vi.mock('@xterm/xterm', () => ({ Terminal: terminals }))
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}))
+vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
+
+vi.mock('../api/generated/server-files/server-files', () => ({
+  useGetApiMyServersServerIdFiles: hooks.files,
+  usePostApiMyServersServerIdFilesDirectories: () => mutation(),
+  usePostApiMyServersServerIdFilesMove: () => mutation(),
+  usePostApiMyServersServerIdFilesDelete: () => mutation(hooks.deleteFile),
+  getApiMyServersServerIdFilesDownload: vi.fn(),
+  postApiMyServersServerIdFilesUpload: vi.fn(),
+  useGetApiMyServersServerIdFilesText: () => query(undefined),
+  usePutApiMyServersServerIdFilesText: () => mutation(),
+  getGetApiMyServersServerIdFilesTextQueryKey: () => ['/text'],
 }))
 
 const mutation = (mutateAsync = vi.fn(() => Promise.resolve({}))) => ({
@@ -98,6 +174,8 @@ vi.mock('../api/generated/server-management/server-management', () => ({
     }),
   usePostApiMyServersServerIdRestart: () => mutation(hooks.restart),
   usePostApiMyServersServerIdOperationsOperationIdCancel: () => mutation(),
+  usePostApiMyServersServerIdMaintenanceStart: () => mutation(),
+  usePostApiMyServersServerIdMaintenanceStop: () => mutation(),
   useGetApiMyServersServerIdMods: () => query(undefined),
   usePostApiMyServersServerIdModsUploads: () => mutation(),
   usePostApiMyServersServerIdModsActivate: () => mutation(),
@@ -285,6 +363,7 @@ function details(
     ],
     containerTerminal: { availability: 'available', reason: null },
     resourceMetrics: { availability: 'available', reason: null },
+    fileManager: { availability: 'available', reason: null },
     actions: {
       canStart: false,
       canStop: true,
@@ -294,6 +373,9 @@ function details(
       shutdownCountdownSupported: true,
       canCancelCurrentOperation: false,
       shutdownNotice: null,
+      shutdownWarningSeconds: 300,
+      gracefulStopTimeoutSeconds: 60,
+      maxWarningMessageLength: 120,
     },
     configurationRevision: 1,
     runningSince: '2026-10-28T10:00:00Z',
@@ -319,15 +401,22 @@ const statistics: ServerLiveStatisticsDto = {
       observedAt: null,
     },
     {
-      feature: feature('loaded-chunks', 'comingSoon', 'No data source.', {
-        kind: 'query',
-        name: 'Loaded chunks',
-      }),
+      feature: feature(
+        'loaded-chunks',
+        'unsupported',
+        'Only Paper servers report loaded chunks.',
+        {
+          kind: 'query',
+          name: 'Loaded chunks',
+          requirements:
+            'Loaded chunks requires RCON to be enabled and configured for this server.',
+        },
+      ),
       state: 'unsupported',
       value: null,
       maximum: null,
       items: [],
-      message: 'No data source.',
+      message: 'Only Paper servers report loaded chunks.',
       observedAt: null,
     },
   ],
@@ -359,7 +448,17 @@ describe('MyServersDetailsPage', () => {
     hooks.statistics.mockReset().mockReturnValue(query(statistics))
     hooks.stop.mockReset().mockResolvedValue({})
     FakeWebSocket.instances = []
+    terminals.instances = []
+    hooks.files.mockReset()
+    hooks.deleteFile.mockReset().mockResolvedValue({ message: 'Deleted.' })
     vi.stubGlobal('WebSocket', FakeWebSocket)
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
   })
   afterEach(() => {
     cleanup()
@@ -501,9 +600,12 @@ describe('MyServersDetailsPage', () => {
     expect(
       within(card).getByTestId('statistic-player-count').textContent,
     ).toContain('3 / 8')
-    expect(
-      within(card).getByTestId('statistic-loaded-chunks').textContent,
-    ).toContain('Not supported')
+    const chunks = within(card).getByTestId('statistic-loaded-chunks')
+    expect(chunks.textContent).toContain('Not supported')
+    // RCON requirements are stated where a value is missing.
+    expect(chunks.textContent).toContain(
+      'Loaded chunks requires RCON to be enabled and configured for this server.',
+    )
     // Outside the three-column grid, so it spans the full width.
     expect(screen.getByTestId('server-info-cards').contains(card)).toBe(false)
   })
@@ -541,25 +643,144 @@ describe('MyServersDetailsPage', () => {
       .map((tab) => tab.textContent)
     expect(subtabs).toEqual([
       'Command Line CLI',
+      'File Manager',
       'Game Server Console',
       'Managed Config',
     ])
 
     fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }))
     const socket = FakeWebSocket.instances[0]
+    const terminal = terminals.instances[0]
+    // The session opens with the terminal's size.
     expect(socket.url).toContain(`/api/my-servers/${id}/terminal/session`)
+    expect(socket.url).toContain('columns=80&rows=24')
     socket.push({ event: 'ready', sessionId: 's1', service: 'minecraft' })
+    expect(socket.sent).toEqual([{ action: 'resize', columns: 80, rows: 24 }])
+
+    // Raw terminal output, control sequences included, goes to the emulator.
     socket.push({
       event: 'output',
-      data: 'total 4\n$ ',
+      data: '\u001b[2J\u001b[H  GNU nano 7.2',
       stream: 'standardOutput',
     })
-    expect(screen.getByText(/total 4/)).toBeTruthy()
+    expect(terminal.written).toContain('\u001b[2J\u001b[H  GNU nano 7.2')
+  })
 
-    const input = screen.getByLabelText('Shell input')
-    fireEvent.change(input, { target: { value: 'ls' } })
-    fireEvent.submit(input)
-    expect(socket.sent).toEqual([{ action: 'input', data: 'ls\n' }])
+  it('sends keystrokes, control keys and size changes as they happen', async () => {
+    hooks.details.mockReturnValue(query(details()))
+    renderPage(`/my-servers/${id}?tab=management`)
+    fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }))
+    const socket = FakeWebSocket.instances[0]
+    const terminal = terminals.instances[0]
+    socket.push({ event: 'ready', sessionId: 's1', service: 'minecraft' })
+    socket.sent = []
+
+    // Ctrl+O, Ctrl+X and an arrow key are sent unchanged (batched briefly).
+    act(() => {
+      terminal.type('l')
+      terminal.type('s')
+      terminal.type('\r')
+      terminal.type('\u000f\u0018\u001b[A')
+    })
+    await waitFor(() =>
+      expect(socket.sent).toEqual([
+        { action: 'input', data: 'ls\r\u000f\u0018\u001b[A' },
+      ]),
+    )
+
+    act(() => terminal.resize(132, 43))
+    expect(socket.sent.at(-1)).toEqual({
+      action: 'resize',
+      columns: 132,
+      rows: 43,
+    })
+
+    // The end of a session is shown, including why it ended.
+    socket.push({
+      event: 'exit',
+      code: 'shell_unavailable',
+      message: 'The shell could not be started.',
+    })
+    expect(
+      screen.getByText(/Session ended: The shell could not be started/),
+    ).toBeTruthy()
+  })
+
+  it('lists the server storage and confirms deletions in the file manager', async () => {
+    hooks.details.mockReturnValue(query(details()))
+    hooks.files.mockImplementation(
+      (_: string, params: { root?: string; path?: string }) =>
+        query({
+          capability: { availability: 'available', reason: null },
+          roots: [{ id: 'minecraft-data', containerPath: '/data' }],
+          root: 'minecraft-data',
+          path: params.path ?? '',
+          entries:
+            params.path === 'world'
+              ? [
+                  {
+                    name: 'level.dat',
+                    path: 'world/level.dat',
+                    type: 'file',
+                    isDirectoryLink: false,
+                    sizeBytes: 2048,
+                    modifiedAt: '2026-10-28T10:00:00Z',
+                    protected: false,
+                  },
+                ]
+              : [
+                  {
+                    name: 'world',
+                    path: 'world',
+                    type: 'directory',
+                    isDirectoryLink: false,
+                    sizeBytes: null,
+                    modifiedAt: null,
+                    protected: false,
+                  },
+                  {
+                    name: '.rcon-cli.env',
+                    path: '.rcon-cli.env',
+                    type: 'file',
+                    isDirectoryLink: false,
+                    sizeBytes: 30,
+                    modifiedAt: null,
+                    protected: true,
+                  },
+                ],
+          truncated: false,
+          serverRunning: true,
+          changesBlocked: false,
+          changesBlockedReason: null,
+          limits: {
+            maxUploadBytes: 256 * 1024 * 1024,
+            maxDownloadBytes: 512 * 1024 * 1024,
+            maxTextBytes: 1024 * 1024,
+            maxEntries: 2000,
+          },
+        }),
+    )
+    renderPage(`/my-servers/${id}?tab=management&section=files`)
+
+    const files = within(screen.getByRole('table', { name: 'Files' }))
+    expect(files.getByText('world/')).toBeTruthy()
+    expect(files.getByText('Protected: holds credentials')).toBeTruthy()
+    expect(screen.getByText(/The server is running/)).toBeTruthy()
+
+    fireEvent.click(files.getByText('world/'))
+    const world = within(screen.getByRole('table', { name: 'Files' }))
+    expect(world.getByText('level.dat')).toBeTruthy()
+    expect(world.getByText('2.0 KiB')).toBeTruthy()
+
+    fireEvent.click(world.getByRole('button', { name: 'Delete' }))
+    expect(hooks.deleteFile).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    await waitFor(() =>
+      expect(hooks.deleteFile).toHaveBeenCalledWith({
+        serverId: id,
+        data: { root: 'minecraft-data', path: 'world/level.dat' },
+      }),
+    )
   })
 
   it('keeps the CLI subtab and explains an unavailable runtime', () => {
@@ -677,8 +898,11 @@ describe('MyServersDetailsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop…' }))
     expect(hooks.stop).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop gracefully' }))
+    fireEvent.click(screen.getByLabelText(/Gracefully, after a 5-minute/))
+    fireEvent.change(screen.getByPlaceholderText(/Back in a few minutes/), {
+      target: { value: 'Maintenance' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Stop in 5 minutes' }))
 
     await waitFor(() => expect(hooks.stop).toHaveBeenCalledTimes(1))
     expect(hooks.stop).toHaveBeenCalledWith({
@@ -686,6 +910,7 @@ describe('MyServersDetailsPage', () => {
       data: expect.objectContaining({
         mode: 'graceful',
         warnPlayers: true,
+        warningMessage: 'Maintenance',
         idempotencyKey: expect.any(String),
       }),
     })

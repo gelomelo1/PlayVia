@@ -53,8 +53,13 @@ public sealed record ServerServiceObservation(
     string Service,
     string State,
     ContainerHealth Health,
-    IReadOnlyList<ServerEndpoint> Endpoints)
+    IReadOnlyList<ServerEndpoint> Endpoints,
+    int? ExitCode = null)
 {
+    // SIGKILL: the runtime killed the process, for example when a graceful
+    // stop did not finish within its grace period.
+    public const int KilledExitCode = 137;
+
     public bool IsRunning => State == "running";
 }
 

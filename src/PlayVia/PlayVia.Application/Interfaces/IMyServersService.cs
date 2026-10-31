@@ -12,6 +12,13 @@ public interface IMyServersService
         Guid ownerUserId,
         Guid serverId,
         CancellationToken cancellationToken);
+
+    // The progress and outcome of one of the server's operations, also after it finished.
+    Task<ServerOperationProgressDto?> GetOperationAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        Guid operationId,
+        CancellationToken cancellationToken);
 }
 
 // Drafts never create infrastructure; launching goes through IServerLifecycleService.

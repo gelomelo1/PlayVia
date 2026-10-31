@@ -19,10 +19,11 @@ export function isDetailsTab(value: string | null): value is DetailsTab {
   return DETAILS_TABS.some((tab) => tab.id === value)
 }
 
-export type ManagementTab = 'cli' | 'console' | 'managed'
+export type ManagementTab = 'cli' | 'files' | 'console' | 'managed'
 
 export const MANAGEMENT_TABS: { id: ManagementTab; label: string }[] = [
   { id: 'cli', label: 'Command Line CLI' },
+  { id: 'files', label: 'File Manager' },
   { id: 'console', label: 'Game Server Console' },
   { id: 'managed', label: 'Managed Config' },
 ]

@@ -7,11 +7,13 @@ interface ContentUploadFormProps {
   label: string
   limits: ContentUploadLimitsDto
   disabled: boolean
+  /** True while a request of the server is in progress (see ContentTaskStatus). */
   busy: boolean
   /** Extra inputs (for example a world name); return false to block submission. */
   children?: ReactNode
   canSubmit?: boolean
-  onUpload: (file: File) => Promise<void>
+  /** Starts the upload; false when it was not started. */
+  onUpload: (file: File) => boolean
 }
 
 export function ContentUploadForm({
@@ -37,10 +39,10 @@ export function ContentUploadForm({
         const problem = checkArchive(file, limits)
         setError(problem)
         if (problem) return
-        void onUpload(file).then(() => {
+        if (onUpload(file)) {
           setFile(null)
           if (input.current) input.current.value = ''
-        })
+        }
       }}
     >
       <div>
@@ -80,7 +82,7 @@ export function ContentUploadForm({
         disabled={disabled || busy || !file || error !== null || !canSubmit}
         className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
       >
-        {busy ? 'Uploading…' : 'Upload and validate'}
+        {busy ? 'Please wait…' : 'Upload and validate'}
       </button>
     </form>
   )

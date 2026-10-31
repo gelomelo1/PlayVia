@@ -57,17 +57,21 @@ public static class ApplicationServiceCollectionExtensions
         this IServiceCollection services,
         ServerLifecycleOptions options,
         ServerContentLimits? contentLimits = null,
-        ServerSessionOptions? sessionOptions = null)
+        ServerSessionOptions? sessionOptions = null,
+        ServerFileOptions? fileOptions = null)
     {
         options.Validate();
         contentLimits ??= new ServerContentLimits();
         contentLimits.Validate();
         sessionOptions ??= new ServerSessionOptions();
         sessionOptions.Validate();
+        fileOptions ??= new ServerFileOptions();
+        fileOptions.Validate();
 
         services.AddSingleton(options);
         services.AddSingleton(contentLimits);
         services.AddSingleton(sessionOptions);
+        services.AddSingleton(fileOptions);
         services.AddGameAdapters();
         services.AddSingleton<ServerCapabilityEvaluator>();
         services.AddSingleton<ServerMetricsCache>();
@@ -77,6 +81,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IServerMetricSamplingJob, ServerMetricSamplingJob>();
         services.AddScoped<IServerTerminalService, ServerTerminalService>();
         services.AddScoped<IServerConsoleService, ServerConsoleService>();
+        services.AddScoped<IServerFileService, ServerFileService>();
+        services.AddScoped<IServerMotdService, ServerMotdService>();
         services.AddSingleton<ServerTerminalSessions>();
         services.AddSingleton<ServerSessionRateLimiter>();
         services.TryAddSingleton<IGameMonitorRegistry, GameMonitorRegistry>();

@@ -9,17 +9,23 @@ namespace PlayVia.Application.Services;
 // timeout and throws when the connection is gone.
 public delegate Task ServerSessionSink(ServerSessionServerMessage message, CancellationToken cancellationToken);
 
-// One running shell in a server's container. The shell outlives a single
-// connection: after a disconnect it keeps running for the reconnect grace
-// period, and a reconnecting browser gets the buffered output replayed. It
-// ends on exit, explicit termination, idle timeout, maximum duration or an
-// expired grace period; ending closes the shell's input and then kills it.
+// One running shell attached to a pseudo-terminal in a server's container.
+// Output is the raw terminal stream (control sequences included) for a
+// terminal emulator in the browser. The shell outlives a single connection:
+// after a disconnect it keeps running for the reconnect grace period, and a
+// reconnecting browser gets the buffered output replayed. It ends on exit,
+// explicit termination, idle timeout, maximum duration, an expired grace
+// period or lost authorization; ending removes the shell and its processes.
 public sealed class ServerTerminalSession
 {
     private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(10);
 
-    private readonly IInteractiveProcess process;
+    // Exit codes of a shell that could not be started (126: not executable, 127: not found).
+    private static readonly int[] ShellUnavailableExitCodes = [126, 127];
+    private static readonly TimeSpan ShellStartWindow = TimeSpan.FromSeconds(5);
+
+    private readonly ITerminalProcess process;
     private readonly ServerSessionOptions options;
     private readonly TimeProvider timeProvider;
     private readonly ILogger logger;
@@ -37,7 +43,7 @@ public sealed class ServerTerminalSession
         Guid ownerUserId,
         Guid serverId,
         string service,
-        IInteractiveProcess process,
+        ITerminalProcess process,
         ServerSessionOptions options,
         TimeProvider timeProvider,
         ILogger logger,
@@ -139,15 +145,32 @@ public sealed class ServerTerminalSession
         await process.WriteAsync(input, cancellationToken);
     }
 
+    public async Task ResizeAsync(TerminalSize size, CancellationToken cancellationToken)
+    {
+        if (HasEnded)
+        {
+            throw new InvalidOperationException("The session has ended.");
+        }
+
+        if (!size.IsValid)
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), "The terminal size is invalid.");
+        }
+
+        await process.ResizeAsync(size, cancellationToken);
+    }
+
     public Task TerminateAsync() => EndAsync("terminated", "The session was ended.");
 
     private async Task PumpAsync()
     {
         try
         {
+            // Raw terminal output: the browser's terminal emulator interprets
+            // control sequences; JSON framing keeps them inert as data.
             await foreach (var chunk in process.ReadOutputAsync(ended.Token))
             {
-                var text = ConsoleOutputSanitizer.Sanitize(chunk.Text, options.TerminalReplayCharacters, trimEnd: false, gameFormatting: false);
+                var text = chunk.Text;
                 if (text.Length == 0)
                 {
                     continue;
@@ -184,6 +207,14 @@ public sealed class ServerTerminalSession
             }
 
             var exitCode = await process.Exited;
+            if (ShellUnavailableExitCodes.Contains(exitCode) && timeProvider.GetUtcNow() - StartedAt < ShellStartWindow)
+            {
+                await EndAsync("shell_unavailable",
+                    $"The shell could not be started (exit code {exitCode}). This container image may not include " +
+                    $"{options.TerminalShell[0]} or the programs it needs, so no terminal is available for it.", exitCode);
+                return;
+            }
+
             await EndAsync("exited", $"The shell exited with code {exitCode}.", exitCode);
         }
         catch (OperationCanceledException) when (ended.IsCancellationRequested)
@@ -227,7 +258,7 @@ public sealed class ServerTerminalSession
         }
     }
 
-    private async Task EndAsync(string code, string message, int? exitCode = null)
+    internal async Task EndAsync(string code, string message, int? exitCode = null)
     {
         if (Interlocked.Exchange(ref ending, 1) == 1)
         {
@@ -324,7 +355,7 @@ public sealed class ServerTerminalSessions(ServerSessionOptions options)
         Guid ownerUserId,
         Guid serverId,
         string service,
-        IInteractiveProcess process,
+        ITerminalProcess process,
         TimeProvider timeProvider,
         ILogger logger)
     {

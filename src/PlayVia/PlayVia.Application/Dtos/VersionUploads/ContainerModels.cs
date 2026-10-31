@@ -28,7 +28,9 @@ public sealed record ContainerServiceStatus(
     string Service,
     string State,
     ContainerHealth Health,
-    IReadOnlyDictionary<int, int> PublishedLoopbackPorts);
+    IReadOnlyDictionary<int, int> PublishedLoopbackPorts,
+    // The main process's exit code of an exited container (137: killed).
+    int? ExitCode = null);
 
 public sealed record ContainerDeploymentStatus(
     IReadOnlyList<ContainerServiceStatus> Services,
@@ -36,8 +38,13 @@ public sealed record ContainerDeploymentStatus(
     string EndpointHost = "127.0.0.1");
 
 // Exit code and bounded output of a command run inside a container. Output is
-// untrusted; never show it to users without sanitizing it.
-public sealed record ContainerCommandResult(int ExitCode, string Output, bool TimedOut);
+// untrusted; never show it to users without sanitizing it. ErrorOutput is a
+// bounded tail of standard error for classification and server logs only.
+public sealed record ContainerCommandResult(int ExitCode, string Output, bool TimedOut, string ErrorOutput = "");
+
+// A named volume mounted into a service's container: the volume's name and
+// the absolute path it is mounted at inside the container (never a host path).
+public sealed record ContainerVolumeMount(string Volume, string Path);
 
 // Runtime-reported resource usage; values the runtime cannot provide are null.
 public sealed record ContainerResourceUsage(
@@ -51,5 +58,8 @@ public enum ContainerFailureKind
     PolicyViolation = 1,
     StartFailed = 2,
     NotReady = 3,
-    CleanupFailed = 4
+    CleanupFailed = 4,
+    // The service's main process ended while PlayVia waited for it to become
+    // ready (for example a game that refused to load); waiting longer cannot help.
+    Exited = 5
 }

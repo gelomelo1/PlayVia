@@ -1,25 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { FitAddon } from '@xterm/addon-fit'
+import { Terminal } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
 import type {
   RuntimeCapabilityDto,
   ServerSessionServerMessage,
 } from '../../api/generated/models'
-import { useServerSession } from '../../api/server-sessions'
+import { useServerSession, type TerminalSize } from '../../api/server-sessions'
 import { SessionStatusBadge } from './SessionStatusBadge'
 
-interface OutputChunk {
-  id: number
-  text: string
-  tone: 'output' | 'error' | 'system'
+// Keystrokes typed within this window are sent as one message.
+const INPUT_FLUSH_MS = 8
+// The backend accepts at most 4096 characters per input message.
+const MAX_INPUT_CHARACTERS = 4000
+
+const THEME = {
+  background: '#0b0f14',
+  foreground: '#e6edf3',
+  cursor: '#e6edf3',
+  selectionBackground: '#264f78',
 }
 
-// Output kept in the browser; the backend keeps its own replay buffer.
-const MAX_OUTPUT_CHARACTERS = 200_000
+/** Writes a PlayVia notice into the terminal, visually apart from shell output. */
+function notice(text: string, color: 'dim' | 'red' | 'yellow' = 'dim') {
+  const code = color === 'red' ? '31' : color === 'yellow' ? '33' : '2'
+  return `\r\n\x1b[${code}m[PlayVia] ${text}\x1b[0m\r\n`
+}
 
 /**
- * The container command line: a shell inside the server's main container,
- * over a persistent WebSocket session. It is a capability of the hosting
- * runtime, independent of the game adapter. The backend picks the container,
- * the shell and a non-root user; nothing here reaches the host.
+ * The container command line: a real terminal emulator (xterm.js) attached
+ * to a shell on a pseudo-terminal inside the server's main container, over a
+ * persistent WebSocket session. Keystrokes, control keys and window size go
+ * to the container as they happen, and the raw terminal output (cursor
+ * movement, colors, full-screen programs such as nano) is rendered here.
+ * It is a capability of the hosting runtime, independent of the game adapter.
+ * The backend picks the container, the shell and a non-root user; nothing
+ * here reaches the host.
  */
 export function MyServersCommandLineSection({
   serverId,
@@ -28,92 +44,133 @@ export function MyServersCommandLineSection({
   serverId: string
   capability: RuntimeCapabilityDto
 }) {
-  const [chunks, setChunks] = useState<OutputChunk[]>([])
-  const [line, setLine] = useState('')
+  const container = useRef<HTMLDivElement>(null)
+  const terminal = useRef<Terminal | null>(null)
+  const fit = useRef<FitAddon | null>(null)
+  const pendingInput = useRef('')
+  const flushTimer = useRef<number | undefined>(undefined)
   const [service, setService] = useState<string | null>(null)
-  const [history, setHistory] = useState<string[]>([])
-  const [historyIndex, setHistoryIndex] = useState<number | null>(null)
-  const nextId = useRef(0)
-  const output = useRef<HTMLDivElement>(null)
+  const [ended, setEnded] = useState<string | null>(null)
   const available = capability.availability === 'available'
 
-  const append = useCallback((text: string, tone: OutputChunk['tone']) => {
-    setChunks((current) => {
-      const next = [...current, { id: nextId.current++, text, tone }]
-      let size = next.reduce((total, chunk) => total + chunk.text.length, 0)
-      while (size > MAX_OUTPUT_CHARACTERS && next.length > 1) {
-        size -= next.shift()!.text.length
-      }
-      return next
-    })
+  const getSize = useCallback((): TerminalSize | null => {
+    const current = terminal.current
+    return current ? { columns: current.cols, rows: current.rows } : null
   }, [])
 
-  const onMessage = useCallback(
-    (message: ServerSessionServerMessage) => {
-      switch (message.event) {
-        case 'ready':
-          setService(message.service ?? null)
-          append(
-            `Connected to the container of service '${message.service ?? 'unknown'}'.\n`,
-            'system',
-          )
-          break
-        case 'output':
-          append(
-            message.data ?? '',
-            message.stream === 'standardError' ? 'error' : 'output',
-          )
-          break
-        case 'error':
-          append(`${message.message ?? 'Error'}\n`, 'error')
-          break
-        case 'exit':
-          append(
-            `Session ended: ${message.message ?? 'the shell exited'}${
-              message.exitCode !== null && message.exitCode !== undefined
-                ? ` (exit code ${message.exitCode})`
-                : ''
-            }\n`,
-            'system',
-          )
-          break
+  const onMessage = useCallback((message: ServerSessionServerMessage) => {
+    const term = terminal.current
+    switch (message.event) {
+      case 'ready':
+        // A reconnect replays the session's recent output from the backend.
+        term?.reset()
+        setService(message.service ?? null)
+        setEnded(null)
+        term?.focus()
+        break
+      case 'output':
+        term?.write(message.data ?? '')
+        break
+      case 'error':
+        term?.write(notice(message.message ?? 'Error', 'red'))
+        break
+      case 'exit': {
+        const text = `${message.message ?? 'The session ended.'}${
+          message.exitCode !== null && message.exitCode !== undefined
+            ? ` (exit code ${message.exitCode})`
+            : ''
+        }`
+        setEnded(text)
+        term?.write(notice(`Session ended: ${text}`, 'yellow'))
+        break
       }
-    },
-    [append],
-  )
+    }
+  }, [])
 
-  const session = useServerSession({ serverId, kind: 'terminal', onMessage })
+  const session = useServerSession({
+    serverId,
+    kind: 'terminal',
+    onMessage,
+    getSize,
+  })
+  const send = session.send
   const connected = session.status === 'open'
 
+  // One terminal per mounted section; it survives reconnects.
   useEffect(() => {
-    if (output.current) output.current.scrollTop = output.current.scrollHeight
-  }, [chunks])
+    const element = container.current
+    if (!element) return
+    const term = new Terminal({
+      cursorBlink: true,
+      fontFamily:
+        'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+      fontSize: 13,
+      scrollback: 5000,
+      theme: THEME,
+    })
+    const fitAddon = new FitAddon()
+    term.loadAddon(fitAddon)
+    term.open(element)
+    fitAddon.fit()
+    terminal.current = term
+    fit.current = fitAddon
+    term.write(
+      '\x1b[2mOpen the terminal to start a shell in the server container.\x1b[0m\r\n',
+    )
 
-  const submit = () => {
-    if (!connected) return
-    if (session.send({ action: 'input', data: `${line}\n` })) {
-      if (line.trim()) setHistory((items) => [...items.slice(-49), line])
-      setHistoryIndex(null)
-      setLine('')
+    const resize = new ResizeObserver(() => fitAddon.fit())
+    resize.observe(element)
+    return () => {
+      resize.disconnect()
+      window.clearTimeout(flushTimer.current)
+      term.dispose()
+      terminal.current = null
+      fit.current = null
     }
-  }
+  }, [])
 
-  const recall = (direction: -1 | 1) => {
-    if (history.length === 0) return
-    const index =
-      historyIndex === null
-        ? direction === -1
-          ? history.length - 1
-          : null
-        : historyIndex + direction
-    if (index === null || index < 0) return
-    if (index >= history.length) {
-      setHistoryIndex(null)
-      setLine('')
-      return
+  // Keystrokes and pastes are batched briefly and sent in bounded messages.
+  useEffect(() => {
+    const term = terminal.current
+    if (!term) return
+    const flush = () => {
+      flushTimer.current = undefined
+      while (pendingInput.current.length > 0) {
+        const chunk = pendingInput.current.slice(0, MAX_INPUT_CHARACTERS)
+        pendingInput.current = pendingInput.current.slice(chunk.length)
+        if (!send({ action: 'input', data: chunk })) {
+          pendingInput.current = ''
+        }
+      }
     }
-    setHistoryIndex(index)
-    setLine(history[index])
+    const data = term.onData((input) => {
+      if (!connected) return
+      pendingInput.current += input
+      flushTimer.current ??= window.setTimeout(flush, INPUT_FLUSH_MS)
+    })
+    const size = term.onResize(({ cols, rows }) => {
+      if (connected) send({ action: 'resize', columns: cols, rows })
+    })
+    return () => {
+      data.dispose()
+      size.dispose()
+    }
+  }, [connected, send])
+
+  // The window size may have changed while disconnected.
+  useEffect(() => {
+    const term = terminal.current
+    if (connected && term) {
+      fit.current?.fit()
+      send({ action: 'resize', columns: term.cols, rows: term.rows })
+    }
+  }, [connected, send])
+
+  const connect = () => {
+    setEnded(null)
+    terminal.current?.reset()
+    terminal.current?.write('\x1b[2mConnecting…\x1b[0m\r\n')
+    session.connect()
   }
 
   return (
@@ -124,7 +181,7 @@ export function MyServersCommandLineSection({
             Command Line CLI
           </h3>
           <p className="text-xs text-muted-foreground">
-            A shell inside the server&apos;s container
+            An interactive terminal inside the server&apos;s container
             {service ? ` (service '${service}')` : ''}, running as a non-root
             user. It cannot reach the host machine or other servers.
           </p>
@@ -143,12 +200,12 @@ export function MyServersCommandLineSection({
         </div>
       )}
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {session.status === 'idle' || session.status === 'closed' ? (
           <button
             type="button"
             disabled={!available}
-            onClick={session.connect}
+            onClick={connect}
             className="rounded-md bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
           >
             {session.status === 'closed'
@@ -166,86 +223,38 @@ export function MyServersCommandLineSection({
         )}
         <button
           type="button"
-          onClick={() => setChunks([])}
+          onClick={() => terminal.current?.clear()}
           className="rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:text-foreground"
         >
-          Clear output
+          Clear scrollback
         </button>
-      </div>
-
-      <div
-        ref={output}
-        className="h-80 overflow-auto rounded-md border border-border bg-background p-3 font-mono text-xs"
-        aria-live="polite"
-        aria-label="Terminal output"
-      >
-        {chunks.length === 0 ? (
-          <p className="text-muted-foreground">
-            {available
-              ? 'Open the terminal to start a shell session.'
-              : 'No session.'}
-          </p>
-        ) : (
-          <pre className="whitespace-pre-wrap break-words">
-            {chunks.map((chunk) => (
-              <span
-                key={chunk.id}
-                className={
-                  chunk.tone === 'error'
-                    ? 'text-status-error'
-                    : chunk.tone === 'system'
-                      ? 'text-accent'
-                      : 'text-foreground'
-                }
-              >
-                {chunk.text}
-              </span>
-            ))}
-          </pre>
+        {session.status === 'reconnecting' && (
+          <span className="text-xs text-status-starting" role="status">
+            Connection lost — reconnecting to the same shell…
+          </span>
         )}
       </div>
 
-      <form
-        className="mt-3 flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          submit()
-        }}
-      >
-        <label htmlFor="container-command" className="sr-only">
-          Shell input
-        </label>
-        <input
-          id="container-command"
-          value={line}
-          disabled={!connected}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => setLine(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowUp') {
-              event.preventDefault()
-              recall(-1)
-            } else if (event.key === 'ArrowDown') {
-              event.preventDefault()
-              recall(1)
-            }
-          }}
-          placeholder={connected ? 'ls -la /data' : 'Not connected'}
-          className="min-w-0 flex-1 rounded-md border border-border bg-secondary px-3 py-2 font-mono text-sm text-foreground placeholder:text-muted-foreground focus:border-primary disabled:opacity-50"
-        />
-        <button
-          type="submit"
-          disabled={!connected}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-        >
-          Send
-        </button>
-      </form>
+      {ended && (
+        <p className="mb-2 text-xs text-status-starting" role="status">
+          Session ended: {ended}
+        </p>
+      )}
+
+      <div
+        ref={container}
+        className="h-[28rem] overflow-hidden rounded-md border border-border bg-[#0b0f14] p-2"
+        aria-label="Container terminal"
+        data-testid="container-terminal"
+        onClick={() => terminal.current?.focus()}
+      />
       <p className="mt-2 text-xs text-muted-foreground">
-        If the connection drops, PlayVia reconnects to the same shell for up to
-        two minutes. Sessions end after 15 minutes without input or after one
-        hour.
+        Keystrokes go straight to the shell, so interactive and full-screen
+        programs (for example <code className="font-mono">nano</code> or{' '}
+        <code className="font-mono">top</code>) work if the container image
+        includes them. If the connection drops, PlayVia reconnects to the same
+        shell for up to two minutes. Sessions end after 15 minutes without input
+        or after one hour, and every process started in them is stopped.
       </p>
     </div>
   )

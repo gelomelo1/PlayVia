@@ -11,4 +11,6 @@ export interface ServerShutdownRequest {
   warnPlayers?: boolean
   /** @nullable */
   idempotencyKey?: string | null
+  /** @nullable */
+  warningMessage?: string | null
 }

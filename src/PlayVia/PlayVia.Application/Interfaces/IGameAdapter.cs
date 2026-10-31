@@ -1,5 +1,6 @@
 using PlayVia.Application.Dtos.Adapters;
 using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Dtos.VersionUploads;
 
 namespace PlayVia.Application.Interfaces;
 
@@ -72,8 +73,33 @@ public interface IGameRuntimeAdapter : IGameAdapter
     // The console arguments for one validated game command, or issues.
     ConsoleCommandPlan PlanCommand(string normalizedConfigurationJson, string command);
 
-    // Arguments that broadcast a message to players (shutdown countdowns), or null.
+    // Arguments that broadcast a message to players (shutdown countdowns), or
+    // null when the server cannot broadcast or the message is not allowed.
     IReadOnlyList<string>? BroadcastCommand(string normalizedConfigurationJson, string message);
+
+    // A safe explanation of a console command that failed to run (for example
+    // a rejected password or a disabled console), or null when not recognized.
+    string? DescribeConsoleFailure(ContainerCommandResult result);
+}
+
+// Settings stored in the server's configuration files, such as the message
+// of the day. Values are validated here; files are edited line by line.
+public interface IGameSettingsAdapter : IGameAdapter
+{
+    // Where the MOTD is stored, or null when this version cannot change it.
+    MotdSetting? GetMotdSetting(string normalizedConfigurationJson);
+
+    MotdValidation ValidateMotd(string? motd);
+
+    // The MOTD configured in the file's content, or null when it sets none.
+    string? ReadMotd(string configurationFileContent);
+
+    // The file's content with only the MOTD changed.
+    string WriteMotd(string configurationFileContent, string motd);
+
+    // The text the server list shows for a MOTD (formatting removed), to
+    // compare a configured value with what the running server reports.
+    string DisplayText(string motd);
 }
 
 // Mods and worlds kept in the server's persistent storage. Paths come only
@@ -93,6 +119,20 @@ public interface IGameContentAdapter : IGameAdapter
     ContentValidationResult ValidateWorld(
         string normalizedConfigurationJson,
         IReadOnlyList<Dtos.VersionUploads.PackageFile> files);
+
+    // The active world's folder name set in the content of the layout's
+    // WorldNameFile, or null when the file sets none.
+    string? ReadActiveWorld(string configurationFileContent);
+
+    // The WorldNameFile content with only the active world's name changed.
+    string WriteActiveWorld(string configurationFileContent, string worldName);
+}
+
+// Files in a server's persistent storage that the file manager must protect
+// because they hold credentials (for example the console password).
+public interface IGameFileAdapter : IGameAdapter
+{
+    IReadOnlyList<ProtectedServerFile> GetProtectedFiles(string normalizedConfigurationJson);
 }
 
 public interface IGameAdapterRegistry

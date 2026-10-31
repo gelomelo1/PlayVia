@@ -223,7 +223,8 @@ public sealed class ServerAdministrationService(
 
             return result.ExitCode == 0
                 ? (ConsoleOutputSanitizer.Sanitize(result.Output, options.MaxConsoleOutputCharacters * 8), null)
-                : (null, "The game server did not accept the command. It may still be starting.");
+                : (null, (Adapter(context) as IGameRuntimeAdapter)?.DescribeConsoleFailure(result)
+                         ?? "The game server did not accept the command. It may still be starting.");
         }
         catch (DeploymentException exception)
         {

@@ -24,6 +24,7 @@ export interface ServerDetailsDto {
   features: ServerFeatureDto[]
   containerTerminal: RuntimeCapabilityDto
   resourceMetrics: RuntimeCapabilityDto
+  fileManager: RuntimeCapabilityDto
   actions: ServerManagementActionsDto
   configurationRevision: number
   /** @nullable */

@@ -38,7 +38,9 @@ public sealed class DevelopmentSampleDataSeederTests
         await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
 
         // Each sample went through the real smoke-test stage exactly once.
-        Assert.Equal(["start", "wait", "remove", "start", "wait", "remove", "start", "wait", "remove"], host.Runtime.Calls);
+        Assert.Equal(
+            ["start", "wait", "remove", "start", "wait", "remove", "start", "wait", "remove", "start", "wait", "remove"],
+            host.Runtime.Calls);
         Assert.Equal(blobsAfterFirstRun, host.PublishedBlobs().Count);
 
         var game = await database.Games.SingleAsync(
@@ -53,8 +55,8 @@ public sealed class DevelopmentSampleDataSeederTests
         Assert.Equal(ServerDefinitionStatus.Published, definition.Status);
 
         Assert.Equal(
-            [DevelopmentSampleDataSeeder.SampleVersion, DevelopmentSampleDataSeeder.FabricSampleVersion,
-             DevelopmentSampleDataSeeder.ManagedSampleVersion],
+            [DevelopmentSampleDataSeeder.SampleVersion, DevelopmentSampleDataSeeder.ManagedSampleVersion,
+             DevelopmentSampleDataSeeder.FabricSampleVersion, DevelopmentSampleDataSeeder.PaperSampleVersion],
             definition.Versions.Select(item => item.Version).Order());
         var version = definition.Versions.Single(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         Assert.Equal(ServerDefinitionVersionStatus.Published, version.Status);
@@ -83,8 +85,8 @@ public sealed class DevelopmentSampleDataSeederTests
         var file = Assert.Single(files);
         Assert.Equal("docker-compose.yml", file.Path);
         // The managed sample reuses the Vanilla package, so its content is stored once.
-        Assert.Equal(2, host.PublishedBlobs().Count);
-        Assert.Equal(2, await database.Artifacts.CountAsync());
+        Assert.Equal(3, host.PublishedBlobs().Count);
+        Assert.Equal(3, await database.Artifacts.CountAsync());
 
         var catalog = await new GameCatalogRepository(database)
             .GetActiveGameDetailsByIdAsync(game.Id, CancellationToken.None);
@@ -111,10 +113,24 @@ public sealed class DevelopmentSampleDataSeederTests
             Assert.Equal("minecraft", item.GameAdapter!.Key);
             Assert.NotNull(item.FeaturesVerifiedAt);
             Assert.All(item.Features, feature => Assert.Equal(FeatureVerification.Verified, feature.Verification));
-            // Features without a real implementation or data source are never declared.
-            Assert.DoesNotContain(item.Features, feature => feature.AdapterFeature.Key is
-                "loaded-chunks" or "server-password" or "motd" or "max-players");
+            // Features without an implementation are never declared.
+            Assert.DoesNotContain(item.Features, feature => feature.AdapterFeature.Key is "server-password" or "max-players");
         });
+
+        // Loaded chunks only where the runtime reports them (Paper); the MOTD only where
+        // the package leaves server.properties' motd to the file (no MOTD environment).
+        string[] Declaring(string key) => versions
+            .Where(item => item.Features.Any(feature => feature.AdapterFeature.Key == key))
+            .Select(item => item.Version).Order().ToArray();
+        Assert.Equal([DevelopmentSampleDataSeeder.PaperSampleVersion], Declaring("loaded-chunks"));
+        Assert.Equal(
+            [DevelopmentSampleDataSeeder.ManagedSampleVersion, DevelopmentSampleDataSeeder.PaperSampleVersion],
+            Declaring("motd"));
+        var paper = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.PaperSampleVersion);
+        Assert.Contains("\"distribution\":\"paper\"", paper.AdapterConfigurationJson);
+        Assert.DoesNotContain(paper.Features, feature => feature.AdapterFeature.Key is "world-management" or "mod-management");
+        // Every console metric of the samples relies on the image's RCON being enabled.
+        Assert.All(versions, item => Assert.Contains("\"console\":\"rcon-cli\"", item.AdapterConfigurationJson));
 
         // The managed sample declares every administration feature its runtime supports.
         var managed = versions.Single(item => item.Version == DevelopmentSampleDataSeeder.ManagedSampleVersion);
@@ -128,7 +144,7 @@ public sealed class DevelopmentSampleDataSeederTests
         Assert.DoesNotContain(vanilla.Features, feature => feature.AdapterFeature.Key == "mod-management");
         Assert.Contains(fabric.Features, feature => feature.AdapterFeature.Key == "mod-management");
         Assert.Contains("\"distribution\":\"fabric\"", fabric.AdapterConfigurationJson);
-        Assert.Contains("\"gameVersion\":\"1.21.1\"", fabric.AdapterConfigurationJson);
+        Assert.Contains("\"gameVersion\":\"latest\"", fabric.AdapterConfigurationJson);
     }
 
     [Fact]
@@ -163,6 +179,40 @@ public sealed class DevelopmentSampleDataSeederTests
     }
 
     [Fact]
+    public async Task RefreshesASampleVersionVerifiedByAnOlderAdapter()
+    {
+        await using var host = UploadPipelineHost.Create();
+        await using var scope = host.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+        await AddPlatformUserAsync(database);
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        // Verified before the adapter recorded who decides level-name.
+        var outdated = await database.ServerDefinitionVersions
+            .Include(item => item.Features)
+            .SingleAsync(item => item.Version == DevelopmentSampleDataSeeder.ManagedSampleVersion);
+        var current = outdated.AdapterConfigurationJson!;
+        var featureCount = outdated.Features.Count;
+        var json = System.Text.Json.Nodes.JsonNode.Parse(current)!;
+        json["runtime"]!.AsObject().Remove("levelSource");
+        outdated.AdapterConfigurationJson = json.ToJsonString();
+        await database.SaveChangesAsync();
+        host.Runtime.Calls.Clear();
+
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+        await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+
+        // Verified again from its stored package, not uploaded again.
+        Assert.Empty(host.Runtime.Calls);
+        database.ChangeTracker.Clear();
+        var refreshed = await database.ServerDefinitionVersions
+            .Include(item => item.Features)
+            .SingleAsync(item => item.Id == outdated.Id);
+        Assert.Contains("\"levelSource\":\"file\"", refreshed.AdapterConfigurationJson);
+        Assert.Equal(featureCount, refreshed.Features.Count);
+    }
+
+    [Fact]
     public async Task DoesNotClaimSuccessWhenThePipelineFails()
     {
         await using var host = UploadPipelineHost.Create();
@@ -192,9 +242,50 @@ public sealed class DevelopmentSampleDataSeederTests
 
         await DevelopmentSampleDataSeeder.ResetAsync(scope.ServiceProvider);
 
-        Assert.Equal(3, await database.ServerDefinitionVersions.CountAsync());
-        Assert.Equal(3, await database.ServerDefinitionVersionFiles.CountAsync());
-        Assert.Equal(18, host.Runtime.Calls.Count);
+        Assert.Equal(4, await database.ServerDefinitionVersions.CountAsync());
+        Assert.Equal(4, await database.ServerDefinitionVersionFiles.CountAsync());
+        Assert.Equal(24, host.Runtime.Calls.Count);
+    }
+
+    [Fact]
+    public async Task ResetRemovesServersCreatedFromTheSampleVersions()
+    {
+        await using var host = ServerLifecycleHost.Create();
+        Guid versionId;
+        await using (var scope = host.CreateScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+            await AddPlatformUserAsync(database);
+            await DevelopmentSampleDataSeeder.EnsureExistsAsync(scope.ServiceProvider);
+            versionId = await database.ServerDefinitionVersions
+                .Where(item => item.Version == DevelopmentSampleDataSeeder.SampleVersion)
+                .Select(item => item.Id)
+                .SingleAsync();
+        }
+
+        var created = await host.CreateServerAsync(versionId);
+        await host.ExecuteAsync(created.OperationId);
+        Assert.NotEmpty(host.Runtime.Deployments);
+        Assert.NotEmpty(Directory.EnumerateDirectories(host.ServerDirectory));
+
+        await using (var scope = host.CreateScope())
+        {
+            await DevelopmentSampleDataSeeder.ResetAsync(scope.ServiceProvider);
+        }
+
+        await using (var scope = host.CreateScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<PlayViaDbContext>();
+            Assert.Empty(await database.ServerInstances.ToListAsync());
+            Assert.Empty(await database.ServerOperations.ToListAsync());
+            Assert.Empty(host.Runtime.Deployments);
+            Assert.Empty(Directory.EnumerateDirectories(host.ServerDirectory));
+
+            var versions = await database.ServerDefinitionVersions.ToListAsync();
+            Assert.Equal(4, versions.Count);
+            Assert.DoesNotContain(versions, item => item.Id == versionId);
+            Assert.Equal(3, await database.Artifacts.CountAsync());
+        }
     }
 
     [Fact]
@@ -217,6 +308,6 @@ public sealed class DevelopmentSampleDataSeederTests
         var current = await database.ServerDefinitionVersions.SingleAsync(
             item => item.Version == DevelopmentSampleDataSeeder.SampleVersion);
         Assert.NotEqual(legacyId, current.Id);
-        Assert.Equal(3, await database.ServerDefinitionVersionFiles.CountAsync());
+        Assert.Equal(4, await database.ServerDefinitionVersionFiles.CountAsync());
     }
 }

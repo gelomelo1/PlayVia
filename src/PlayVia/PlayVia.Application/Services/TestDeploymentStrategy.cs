@@ -17,7 +17,7 @@ namespace PlayVia.Application.Services;
 // Package files are re-read from content-addressed storage and verified against
 // their recorded hashes before the user's configuration is rendered into a
 // durable per-instance workspace.
-public sealed class TestDeploymentStrategy(
+public sealed partial class TestDeploymentStrategy(
     IContainerRuntime runtime,
     IServerWorkspaceStore serverWorkspaces,
     IWorkspaceProvider workspaces,
@@ -214,7 +214,42 @@ public sealed class TestDeploymentStrategy(
             DeploymentFailureKind.StartFailed,
             async () =>
             {
+                // The game never runs next to a maintenance container on the same storage.
+                await runtime.StopMaintenanceAsync(deployment, cancellationToken);
                 await runtime.StartExistingAsync(deployment, cancellationToken);
+                return true;
+            });
+    }
+
+    public async Task StartMaintenanceAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
+    {
+        var storage = await GetStorageAsync(server, cancellationToken);
+        if (storage.Running)
+        {
+            throw new DeploymentException(
+                DeploymentFailureKind.StartFailed, "The server is running. Stop it before starting maintenance mode.");
+        }
+
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.StartFailed,
+            async () =>
+            {
+                await runtime.StartMaintenanceAsync(deployment, storage.Service, cancellationToken);
+                return true;
+            });
+    }
+
+    public async Task StopMaintenanceAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.StopFailed,
+            async () =>
+            {
+                await runtime.StopMaintenanceAsync(deployment, cancellationToken);
                 return true;
             });
     }
@@ -268,11 +303,13 @@ public sealed class TestDeploymentStrategy(
                     server.ServerInstanceId,
                     DeploymentFailureKind.NotReady,
                     () => runtime.InspectAsync(deployment, linked.Token));
-                if (status.Services.Any(item => item.State is "exited" or "dead"))
+                if (status.Services.FirstOrDefault(item => item.State is "exited" or "dead") is { } exited)
                 {
                     throw new DeploymentException(
-                        DeploymentFailureKind.NotReady,
-                        "The server stopped unexpectedly while starting. Check its configuration and try again.");
+                        DeploymentFailureKind.Exited,
+                        exited.ExitCode is { } code
+                            ? $"The server stopped while starting (exit code {code})."
+                            : "The server stopped while starting.");
                 }
 
                 if (status.Services.Count > 0 && status.Services.All(item =>
@@ -344,7 +381,8 @@ public sealed class TestDeploymentStrategy(
                 item.Health,
                 item.PublishedLoopbackPorts
                     .Select(port => new ServerEndpoint(port.Key, status.EndpointHost, port.Value))
-                    .ToArray()))
+                    .ToArray(),
+                item.ExitCode))
             .ToArray();
 
         ContainerResourceUsage? usage = null;
@@ -485,6 +523,7 @@ public sealed class TestDeploymentStrategy(
         ServerRuntimeReference server,
         IReadOnlyList<string> shell,
         string? user,
+        TerminalSize size,
         CancellationToken cancellationToken)
     {
         var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
@@ -495,13 +534,91 @@ public sealed class TestDeploymentStrategy(
         var running = status.Services.Where(item => item.State == "running").Select(item => item.Service).ToArray();
         var service = server.Readiness.Service is { } main && running.Contains(main, StringComparer.Ordinal)
             ? main
-            : running.Order(StringComparer.Ordinal).FirstOrDefault()
-              ?? throw new DeploymentException(DeploymentFailureKind.CommandFailed, "No container of this server is running.");
+            : running.Order(StringComparer.Ordinal).FirstOrDefault();
+        var maintenance = false;
+        if (service is null)
+        {
+            maintenance = await RunAsync(
+                server.ServerInstanceId,
+                DeploymentFailureKind.RuntimeUnavailable,
+                () => runtime.IsMaintenanceRunningAsync(deployment, cancellationToken));
+            service = maintenance
+                ? (await GetStorageAsync(server, cancellationToken)).Service
+                : throw new DeploymentException(DeploymentFailureKind.CommandFailed, "No container of this server is running.");
+        }
+
         var process = await RunAsync(
             server.ServerInstanceId,
             DeploymentFailureKind.CommandFailed,
-            () => runtime.StartExecSessionAsync(deployment, service, shell, user, cancellationToken));
-        return new ServerShell(service, process);
+            () => runtime.StartTerminalAsync(deployment, service, shell, user, size, cancellationToken, maintenance));
+        return new ServerShell(maintenance ? $"{service} (maintenance)" : service, process);
+    }
+
+    // The main service whether or not it runs: file management also works on
+    // a stopped server, through a temporary container with the same volumes.
+    public async Task<ServerStorage> GetStorageAsync(ServerRuntimeReference server, CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        var status = await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.RuntimeUnavailable,
+            () => runtime.InspectAsync(deployment, cancellationToken));
+        var services = status.Services.Select(item => item.Service).ToArray();
+        var service = server.Readiness.Service is { } main && services.Contains(main, StringComparer.Ordinal)
+            ? main
+            : services.Order(StringComparer.Ordinal).FirstOrDefault()
+              ?? throw new DeploymentException(DeploymentFailureKind.CommandFailed, "The server has no containers.");
+        var volumes = await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.RuntimeUnavailable,
+            () => runtime.ListVolumeMountsAsync(deployment, service, cancellationToken));
+        return new ServerStorage(
+            service,
+            status.Services.Any(item => item.Service == service && item.State == "running"),
+            volumes);
+    }
+
+    public async Task<ContainerCommandResult> RunFileCommandAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        Stream? input,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var (deployment, running) = await ServiceStateAsync(server, service, cancellationToken);
+        return await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => runtime.RunAsUserAsync(deployment, service, arguments, user, running, input, timeout, cancellationToken));
+    }
+
+    public async Task<Stream> OpenFileStreamAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        CancellationToken cancellationToken)
+    {
+        var (deployment, running) = await ServiceStateAsync(server, service, cancellationToken);
+        return await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.CommandFailed,
+            () => runtime.OpenOutputStreamAsync(deployment, service, arguments, user, running, cancellationToken));
+    }
+
+    private async Task<(ContainerDeployment Deployment, bool Running)> ServiceStateAsync(
+        ServerRuntimeReference server,
+        string service,
+        CancellationToken cancellationToken)
+    {
+        var deployment = await AttachAsync(server, createIfMissing: false, cancellationToken);
+        var status = await RunAsync(
+            server.ServerInstanceId,
+            DeploymentFailureKind.RuntimeUnavailable,
+            () => runtime.InspectAsync(deployment, cancellationToken));
+        return (deployment, status.Services.Any(item => item.Service == service && item.State == "running"));
     }
 
     public async Task CopyToServiceAsync(
@@ -639,6 +756,13 @@ public sealed class TestDeploymentStrategy(
                     DeploymentFailureKind.NotReady,
                     notReadyMessage ?? "The server did not become ready.",
                     innerException: exception),
+                // Reported as such, never as a timeout: the game ended by itself.
+                ContainerFailureKind.Exited => new DeploymentException(
+                    DeploymentFailureKind.Exited,
+                    ExitCodePattern().Match(exception.Message) is { Success: true } code
+                        ? $"The server stopped while starting (exit code {code.Groups[1].Value})."
+                        : "The server stopped while starting.",
+                    innerException: exception),
                 ContainerFailureKind.CleanupFailed => new DeploymentException(
                     DeploymentFailureKind.RemoveFailed,
                     "Some server resources could not be removed. Try deleting the server again.",
@@ -660,6 +784,9 @@ public sealed class TestDeploymentStrategy(
         DeploymentFailureKind.CommandFailed => "The command could not be run in the server's container.",
         _ => "The container runtime is currently unavailable. Try again in a few minutes."
     };
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\(exit code (-?\d{1,4})\)")]
+    private static partial System.Text.RegularExpressions.Regex ExitCodePattern();
 
     private static string ReadinessMessage(TimeSpan timeout) =>
         $"The server did not start accepting connections within {Math.Max(1, (int)timeout.TotalMinutes)} minutes. " +

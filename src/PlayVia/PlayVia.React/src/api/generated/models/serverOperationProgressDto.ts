@@ -29,4 +29,8 @@ export interface ServerOperationProgressDto {
   updatedAt: string
   /** @nullable */
   completedAt: string | null
+  /** @nullable */
+  scheduledFor?: string | null
+  /** @nullable */
+  notes?: string[] | null
 }

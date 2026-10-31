@@ -45,7 +45,7 @@ public sealed class AdapterRegistryTests
             features
         });
 
-    private static async Task<(VerifiedAdapterConfiguration? Result, IReadOnlyList<Application.Dtos.VersionUploads.UploadIssue> Issues)> ValidateAsync(
+    internal static async Task<(VerifiedAdapterConfiguration? Result, IReadOnlyList<Application.Dtos.VersionUploads.UploadIssue> Issues)> ValidateAsync(
         string configuration,
         string compose,
         string? monitoring = MinecraftMonitoring,
@@ -77,14 +77,19 @@ public sealed class AdapterRegistryTests
         var registered = minecraft.Features.Select(feature => feature.Key).ToArray();
         Assert.Empty(code.ImplementedFeatures.Except(registered));
         Assert.Equal(
-            [FeatureKeys.ServerPassword, FeatureKeys.Motd, FeatureKeys.MaxPlayers],
+            [FeatureKeys.ServerPassword, FeatureKeys.MaxPlayers],
             registered.Except(code.ImplementedFeatures).ToArray());
 
         // The container command line is a runtime capability, not an adapter feature.
         Assert.DoesNotContain("container-cli", registered);
 
-        // Features without an honest data source are registered, but not available.
-        Assert.Equal(RegistryStatus.ComingSoon, minecraft.Features.Single(item => item.Key == FeatureKeys.LoadedChunks).Status);
+        // Loaded chunks have a verified data source (Paper); its requirements say so, including RCON.
+        var chunks = minecraft.Features.Single(item => item.Key == FeatureKeys.LoadedChunks);
+        Assert.Equal(RegistryStatus.Available, chunks.Status);
+        Assert.Contains("requires RCON to be enabled and configured for this server", chunks.Requirements);
+        Assert.Contains("Paper", chunks.Requirements);
+        Assert.Contains("requires RCON to be enabled and configured for this server",
+            minecraft.Features.Single(item => item.Key == FeatureKeys.LoadedEntities).Requirements);
         Assert.Equal("ms", minecraft.Features.Single(item => item.Key == FeatureKeys.Mspt).Unit);
     }
 
@@ -183,8 +188,9 @@ public sealed class AdapterRegistryTests
     [Fact]
     public async Task ComingSoonAndUnknownFeaturesAndAdaptersAreRejected()
     {
+        // Loaded chunks are verified per runtime: Vanilla has no data source for them.
         var (_, chunks) = await ValidateAsync(Configuration("vanilla", "latest", "loaded-chunks"), Compose());
-        Assert.Equal("feature_unavailable", Assert.Single(chunks).Code);
+        Assert.Contains("only Paper servers provide", Assert.Single(chunks).Message);
 
         var (_, unknown) = await ValidateAsync(Configuration("vanilla", "latest", "teleport-everyone"), Compose());
         Assert.Equal("feature_not_registered", Assert.Single(unknown).Code);

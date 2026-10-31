@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\PlayVia.Api\PlayVia.Api.csproj" />
     <ProjectReference Include="..\PlayVia.Domain\PlayVia.Domain.csproj" />
     <ProjectReference Include="..\PlayVia.Application\PlayVia.Application.csproj" />
     <ProjectReference Include="..\PlayVia.Infrastructure\PlayVia.Infrastructure.csproj" />

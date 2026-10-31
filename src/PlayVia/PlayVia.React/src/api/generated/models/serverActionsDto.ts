@@ -10,4 +10,6 @@ export interface ServerActionsDto {
   canStop: boolean
   canDelete: boolean
   canRestart: boolean
+  canStartMaintenance?: boolean
+  canStopMaintenance?: boolean
 }

@@ -1,6 +1,10 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import { invalidateServerQueries, isServerQuery } from './server-queries'
+import {
+  invalidateServerQueries,
+  isServerQuery,
+  refreshServerQueries,
+} from './server-queries'
 
 const id = '0199ef20-0000-7000-8000-000000000001'
 
@@ -10,6 +14,18 @@ describe('server queries', () => {
     expect(isServerQuery(id, [`/api/my-servers/${id}/mods`], false)).toBe(false)
     expect(isServerQuery(id, [`/api/my-servers/${id}/worlds`])).toBe(true)
     expect(isServerQuery(id, ['/api/my-servers/other/details'])).toBe(false)
+  })
+
+  it('keeps files and the MOTD, which run container commands, out of polling', () => {
+    for (const path of ['files', 'files/text', 'motd']) {
+      expect(isServerQuery(id, [`/api/my-servers/${id}/${path}`], false)).toBe(
+        false,
+      )
+      expect(isServerQuery(id, [`/api/my-servers/${id}/${path}`])).toBe(true)
+    }
+    expect(isServerQuery(id, [`/api/my-servers/${id}/statistics`], false)).toBe(
+      true,
+    )
   })
 
   it('invalidates the server and the My Servers list after a mutation', async () => {
@@ -33,5 +49,31 @@ describe('server queries', () => {
         `/api/my-servers/${id}/mods`,
       ].sort(),
     )
+  })
+
+  it('joins a request that is still running instead of aborting it', async () => {
+    const client = new QueryClient()
+    const aborted: boolean[] = []
+    let calls = 0
+    const observer = new QueryObserver(client, {
+      queryKey: [`/api/my-servers/${id}/statistics`],
+      // Like the generated hooks, the request receives the abort signal.
+      queryFn: ({ signal }) =>
+        new Promise((resolve) => {
+          calls += 1
+          signal.addEventListener('abort', () => aborted.push(true))
+          setTimeout(() => resolve(calls), 20)
+        }),
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    // A refetch is running when the polling refresh comes due.
+    void observer.refetch()
+    await refreshServerQueries(client, id)
+
+    expect(aborted).toEqual([])
+    expect(calls).toBe(2)
+    unsubscribe()
   })
 })

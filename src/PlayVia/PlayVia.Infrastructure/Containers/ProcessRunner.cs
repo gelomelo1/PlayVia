@@ -10,7 +10,9 @@ public sealed record ProcessCommand(
     string? WorkingDirectory,
     IReadOnlyDictionary<string, string> Environment,
     TimeSpan Timeout,
-    int MaxOutputBytes = 1024 * 1024);
+    int MaxOutputBytes = 1024 * 1024,
+    // Copied to standard input (then closed); null closes it immediately.
+    Stream? Input = null);
 
 public sealed record ProcessResult(
     int ExitCode,
@@ -36,6 +38,12 @@ public interface IProcessRunner
     // Starts a long-running process whose input and output are streamed (an
     // interactive shell or a log follower). The caller owns the result.
     IInteractiveProcess Start(ProcessCommand command);
+
+    // Starts a process and returns its standard output as a byte stream (for
+    // example a file download). Standard input is closed. Reading past the
+    // end throws IOException when the process exited unsuccessfully;
+    // disposing the stream kills a process that is still running.
+    Stream StartReading(ProcessCommand command);
 }
 
 public sealed class ProcessRunner : IProcessRunner
@@ -50,7 +58,6 @@ public sealed class ProcessRunner : IProcessRunner
         cancellationToken.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = CreateStartInfo(command) };
         process.Start();
-        process.StandardInput.Close();
 
         // Readers keep draining after the limit, so the child never blocks on a full pipe.
         var output = ReadLimitedAsync(process.StandardOutput, command.MaxOutputBytes);
@@ -58,9 +65,11 @@ public sealed class ProcessRunner : IProcessRunner
 
         using var timeout = new CancellationTokenSource(command.Timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var input = WriteInputAsync(process, command.Input, linked.Token);
         try
         {
             await process.WaitForExitAsync(linked.Token);
+            await input;
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -83,6 +92,44 @@ public sealed class ProcessRunner : IProcessRunner
         var process = new Process { StartInfo = CreateStartInfo(command), EnableRaisingEvents = true };
         process.Start();
         return new InteractiveProcess(process, command.MaxOutputBytes);
+    }
+
+    public Stream StartReading(ProcessCommand command)
+    {
+        var process = new Process { StartInfo = CreateStartInfo(command), EnableRaisingEvents = true };
+        process.Start();
+        process.StandardInput.Close();
+        return new ProcessOutputStream(process, ReadLimitedAsync(process.StandardError, 4096));
+    }
+
+    // A process that exits early closes its input; the rest of the input is discarded.
+    private static async Task WriteInputAsync(Process process, Stream? input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (input is not null)
+            {
+                await input.CopyToAsync(process.StandardInput.BaseStream, cancellationToken);
+            }
+        }
+        catch (IOException)
+        {
+            // The process stopped reading.
+        }
+        catch (OperationCanceledException)
+        {
+            // Killed by the caller or the timeout; the kill is handled there.
+        }
+        finally
+        {
+            try
+            {
+                process.StandardInput.Close();
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     internal static async Task KillAndWaitAsync(Process process)
@@ -159,5 +206,77 @@ public sealed class ProcessRunner : IProcessRunner
         }
 
         return builder.ToString();
+    }
+}
+
+// Standard output of a running process as a read-only byte stream.
+internal sealed class ProcessOutputStream(Process process, Task<string> error) : Stream
+{
+    private readonly Stream output = process.StandardOutput.BaseStream;
+    private int disposed;
+
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override int Read(byte[] buffer, int offset, int count) =>
+        ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        var read = await output.ReadAsync(buffer, cancellationToken);
+        if (read == 0 && buffer.Length > 0)
+        {
+            await process.WaitForExitAsync(cancellationToken);
+            if (process.ExitCode != 0)
+            {
+                throw new IOException($"The process exited with code {process.ExitCode}: {(await error).Trim()}");
+            }
+        }
+
+        return read;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    public override void Flush()
+    {
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 0)
+        {
+            if (!process.HasExited)
+            {
+                await ProcessRunner.KillAndWaitAsync(process);
+            }
+
+            process.Dispose();
+        }
+
+        await base.DisposeAsync();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && Interlocked.Exchange(ref disposed, 1) == 0)
+        {
+            if (!process.HasExited)
+            {
+                ProcessRunner.KillAndWaitAsync(process).GetAwaiter().GetResult();
+            }
+
+            process.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

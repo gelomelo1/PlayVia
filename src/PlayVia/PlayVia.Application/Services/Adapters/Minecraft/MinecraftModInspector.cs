@@ -18,6 +18,10 @@ public static partial class MinecraftModInspector
     [GeneratedRegex(@"modId\s*=\s*""([^""]{1,64})""[\s\S]*?version\s*=\s*""([^""]{1,64})""", RegexOptions.CultureInvariant)]
     private static partial Regex ModsTomlPattern();
 
+    // Fabric mod IDs; anything else in "depends" is not repeated to the owner.
+    [GeneratedRegex("^[a-z][a-z0-9_-]{1,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ModIdPattern();
+
     private enum Loader
     {
         Fabric,
@@ -34,6 +38,8 @@ public static partial class MinecraftModInspector
     {
         var issues = new List<UploadIssue>();
         var accepted = new List<ContentUploadFile>();
+        var provided = new HashSet<string>(StringComparer.Ordinal);
+        var required = new List<(string File, IReadOnlyList<string> Mods)>();
         if (!MinecraftModManagementFeature.ModLoaders.Contains(distribution))
         {
             issues.Add(new UploadIssue("mods_unsupported", $"{distribution} servers do not load mods."));
@@ -61,7 +67,7 @@ public static partial class MinecraftModInspector
             }
 
             await using var stream = await extracted.OpenReadAsync(file.Path, cancellationToken);
-            var (loaders, description) = Inspect(stream);
+            var (loaders, description, id, requires) = Inspect(stream);
             if (loaders is null)
             {
                 issues.Add(new UploadIssue("mod_invalid", "The file is not a valid JAR archive.", Path: file.Path));
@@ -81,13 +87,29 @@ public static partial class MinecraftModInspector
             else
             {
                 accepted.Add(new ContentUploadFile(file.Path, file.Path, file.SizeBytes, description));
+                if (id is not null)
+                {
+                    provided.Add(id);
+                }
+
+                if (requires.Count > 0)
+                {
+                    required.Add((file.Path, requires));
+                }
             }
         }
 
-        return new ContentValidationResult(
-            issues.Count == 0 ? accepted : [],
-            issues,
-            ["A matching mod loader does not guarantee that a mod works with this Minecraft version or with other mods."]);
+        // The loader refuses to start when a required mod is missing, so the
+        // owner learns about it now rather than from a server that stops.
+        var notes = required
+            .Select(item => (item.File, Missing: item.Mods.Where(mod => !provided.Contains(mod)).ToArray()))
+            .Where(item => item.Missing.Length > 0)
+            .Select(item =>
+                $"{item.File} requires {string.Join(", ", item.Missing)}. The server does not start unless " +
+                (item.Missing.Length == 1 ? "that mod is" : "those mods are") + " active too.")
+            .Append("A matching mod loader does not guarantee that a mod works with this Minecraft version or with other mods.")
+            .ToArray();
+        return new ContentValidationResult(issues.Count == 0 ? accepted : [], issues, notes);
     }
 
     private static Loader Required(MinecraftDistribution distribution) => distribution switch
@@ -98,18 +120,26 @@ public static partial class MinecraftModInspector
         _ => Loader.NeoForge
     };
 
-    private static (HashSet<Loader>? Loaders, string? Description) Inspect(Stream stream)
+    // Platform entries of fabric.mod.json "depends", not mods.
+    private static readonly HashSet<string> Platform = new(StringComparer.Ordinal)
+    {
+        "minecraft", "java", "fabricloader", "fabric-loader", "quilt_loader"
+    };
+
+    private static (HashSet<Loader>? Loaders, string? Description, string? Id, IReadOnlyList<string> Requires) Inspect(Stream stream)
     {
         try
         {
             using var jar = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
             var loaders = new HashSet<Loader>();
             string? description = null;
+            string? id = null;
+            IReadOnlyList<string> requires = [];
 
             if (Read(jar, "fabric.mod.json") is { } fabric)
             {
                 loaders.Add(Loader.Fabric);
-                description = DescribeFabric(fabric);
+                (description, id, requires) = DescribeFabric(fabric);
             }
 
             if (Read(jar, "quilt.mod.json") is not null)
@@ -131,11 +161,11 @@ public static partial class MinecraftModInspector
                 description ??= DescribeToml(forge);
             }
 
-            return (loaders, description);
+            return (loaders, description, id, requires);
         }
         catch (InvalidDataException)
         {
-            return (null, null);
+            return (null, null, null, []);
         }
     }
 
@@ -153,7 +183,7 @@ public static partial class MinecraftModInspector
         return new string(buffer, 0, read);
     }
 
-    private static string? DescribeFabric(string json)
+    private static (string? Description, string? Id, IReadOnlyList<string> Requires) DescribeFabric(string json)
     {
         try
         {
@@ -161,16 +191,23 @@ public static partial class MinecraftModInspector
             var root = document.RootElement;
             var id = Text(root, "id");
             var version = Text(root, "version");
-            var minecraft = root.TryGetProperty("depends", out var depends) && depends.ValueKind == JsonValueKind.Object
-                ? Text(depends, "minecraft")
-                : null;
+            var hasDepends = root.TryGetProperty("depends", out var depends) && depends.ValueKind == JsonValueKind.Object;
+            var minecraft = hasDepends ? Text(depends, "minecraft") : null;
+            var requires = hasDepends
+                ? depends.EnumerateObject()
+                    .Select(item => Shorten(item.Name))
+                    .Where(name => !Platform.Contains(name) && ModIdPattern().IsMatch(name))
+                    .Distinct(StringComparer.Ordinal)
+                    .Take(20)
+                    .ToArray()
+                : [];
             return id is null
-                ? null
-                : $"{id} {version}".Trim() + (minecraft is null ? string.Empty : $" (declares Minecraft {minecraft})");
+                ? (null, null, requires)
+                : ($"{id} {version}".Trim() + (minecraft is null ? string.Empty : $" (declares Minecraft {minecraft})"), id, requires);
         }
         catch (JsonException)
         {
-            return null;
+            return (null, null, []);
         }
     }
 

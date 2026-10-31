@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddSingleton<IWorkspaceProvider, LocalWorkspaceProvider>();
         services.AddSingleton<IPackageArchiveReader, ZipPackageArchiveReader>();
         services.AddSingleton<IProcessRunner, ProcessRunner>();
+        services.AddSingleton<DockerEngineClient>();
         services.AddSingleton<IContainerRuntime, DockerComposeRuntime>();
         // Game monitor adapters: monitoring configuration is validated at upload.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameMonitor, MinecraftServerListPingMonitor>());
@@ -132,7 +133,9 @@ public static class DependencyInjection
             configuration.GetSection(ServerContentLimits.SectionName).Get<ServerContentLimits>()
             ?? new ServerContentLimits(),
             configuration.GetSection(ServerSessionOptions.SectionName).Get<ServerSessionOptions>()
-            ?? new ServerSessionOptions());
+            ?? new ServerSessionOptions(),
+            configuration.GetSection(ServerFileOptions.SectionName).Get<ServerFileOptions>()
+            ?? new ServerFileOptions());
 
         services.AddSingleton<IServerWorkspaceStore, LocalServerWorkspaceStore>();
         services.AddScoped<IServerLifecycleRepository, ServerLifecycleRepository>();

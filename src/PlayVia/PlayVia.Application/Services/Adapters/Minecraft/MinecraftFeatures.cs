@@ -46,6 +46,11 @@ internal static class MinecraftRequirements
     public static readonly MinecraftVersion TickCommand = new(1, 20, 3);
     public static readonly MinecraftVersion ExecuteCommand = new(1, 13, 0);
 
+    // /paper chunkinfo was verified against Paper 26.3 (the 26.x release line).
+    public static readonly MinecraftVersion PaperChunkInfo = new(26, 1, 0);
+
+    public const string RconRequirement = "requires RCON to be enabled and configured for this server";
+
     public static FeatureEvaluation Verified(string key, string reason) =>
         new(key, FeatureVerification.Verified, reason);
 
@@ -56,8 +61,8 @@ internal static class MinecraftRequirements
         runtime.HasConsole
             ? null
             : runtime.IsItzgImage
-                ? "The itzg/minecraft-server console (rcon-cli) is disabled in this package (ENABLE_RCON)."
-                : "PlayVia can only verify the rcon-cli console of the itzg/minecraft-server image.";
+                ? "RCON is disabled in this package (ENABLE_RCON), and this feature " + RconRequirement + "."
+                : "This feature " + RconRequirement + ", and PlayVia can only verify the RCON console (rcon-cli) of the itzg/minecraft-server image.";
 
     public static string? VersionProblem(MinecraftRuntime runtime, MinecraftVersion minimum, string what) =>
         runtime.UnverifiedReason is { } unverified
@@ -76,8 +81,15 @@ internal static class MinecraftRequirements
         try
         {
             var output = await console.RunAsync(command, cancellationToken);
-            return parse(output) is { } value
-                ? new MetricReading(key, MetricState.Available, value, null, console.Now)
+            if (parse(output) is { } value)
+            {
+                return new MetricReading(key, MetricState.Available, value, null, console.Now);
+            }
+
+            // Reported as unsupported rather than guessed: this runtime lacks the command.
+            return MinecraftConsoleParser.IsUnknownCommand(output)
+                ? new MetricReading(key, MetricState.Unsupported, null,
+                    $"The server does not know the command '{command}', so this runtime cannot report this value.", console.Now)
                 : new MetricReading(key, MetricState.Unavailable, null,
                     "The server's response could not be interpreted.", console.Now);
         }
@@ -170,14 +182,72 @@ public sealed class MinecraftLoadedEntitiesFeature : IMinecraftMetricFeature
             Key, console, "execute if entity @e", output => MinecraftConsoleParser.ParseEntityCount(output), cancellationToken);
 }
 
-// No vanilla command reports loaded chunks; there is no honest data source.
-public sealed class MinecraftLoadedChunksFeature : IMinecraftFeature
+// Vanilla, Fabric, Quilt, Forge and NeoForge have no command that reports
+// loaded chunks. Paper's /paper chunkinfo does (verified on Paper 26.3);
+// Purpur, a Paper fork, could not be verified and is not claimed.
+public sealed class MinecraftLoadedChunksFeature : IMinecraftMetricFeature
 {
+    public const string Command = "paper chunkinfo";
+
     public string Key => FeatureKeys.LoadedChunks;
 
-    public FeatureEvaluation Evaluate(MinecraftRuntime runtime) =>
-        MinecraftRequirements.Unsupported(Key,
-            "Minecraft commands do not report loaded chunks, and PlayVia has no metrics plugin integration yet.");
+    public FeatureEvaluation Evaluate(MinecraftRuntime runtime)
+    {
+        if ((MinecraftRequirements.ConsoleProblem(runtime) ?? runtime.UnverifiedReason) is { } problem)
+        {
+            return MinecraftRequirements.Unsupported(Key, problem);
+        }
+
+        if (runtime.Distribution != MinecraftDistribution.Paper)
+        {
+            return MinecraftRequirements.Unsupported(Key,
+                $"Loaded chunks are read with /{Command}, which only Paper servers provide; {runtime.Distribution} has no " +
+                "command that reports them." +
+                (runtime.Distribution == MinecraftDistribution.Purpur ? " Purpur has not been verified by PlayVia." : string.Empty));
+        }
+
+        return MinecraftRequirements.VersionProblem(runtime, MinecraftRequirements.PaperChunkInfo, $"/{Command}") is { } version
+            ? MinecraftRequirements.Unsupported(Key, version + " PlayVia verified its output on Paper 26.x only.")
+            : MinecraftRequirements.Verified(Key, $"Read with /{Command} through RCON (the total of all loaded worlds).");
+    }
+
+    public Task<MetricReading> ReadAsync(MinecraftConsoleSession console, CancellationToken cancellationToken) =>
+        MinecraftRequirements.ReadAsync(
+            Key, console, Command, output => MinecraftConsoleParser.ParseChunkInfo(output), cancellationToken);
+}
+
+// The MOTD is a server.properties entry that Minecraft reads at startup; no
+// console command changes it on a running server. It can only be managed
+// when the itzg image keeps the file's value on every start.
+public sealed class MinecraftMotdFeature : IMinecraftFeature
+{
+    public string Key => FeatureKeys.Motd;
+
+    public FeatureEvaluation Evaluate(MinecraftRuntime runtime)
+    {
+        if (!runtime.IsItzgImage || runtime.Layout is null)
+        {
+            return MinecraftRequirements.Unsupported(Key,
+                "PlayVia knows where the MOTD is stored and how it is applied only for server.properties in the " +
+                "itzg/minecraft-server image's data volume.");
+        }
+
+        return runtime.MotdSource switch
+        {
+            MinecraftPropertySource.File => MinecraftRequirements.Verified(Key,
+                $"Changed in {runtime.Layout.DataDirectory}/server.properties (only the motd entry); takes effect after a " +
+                "restart because Minecraft has no command that changes the MOTD of a running server."),
+            MinecraftPropertySource.Environment => MinecraftRequirements.Unsupported(Key,
+                "The package sets MOTD in the container environment, which the image writes to server.properties on every " +
+                "start, so a changed MOTD would be lost."),
+            MinecraftPropertySource.Configurable => MinecraftRequirements.Unsupported(Key,
+                "The MOTD is a configuration field of this server definition; change it on the Config tab."),
+            MinecraftPropertySource.Custom => MinecraftRequirements.Unsupported(Key,
+                "The package customizes server.properties (CUSTOM_SERVER_PROPERTIES or SERVER_PROPERTIES), so PlayVia " +
+                "cannot verify that a changed MOTD is kept."),
+            _ => MinecraftRequirements.Unsupported(Key, "This version was verified before PlayVia could manage the MOTD.")
+        };
+    }
 }
 
 public sealed class MinecraftPlayerHistoryFeature(MinecraftPlayerCountFeature playerCount) : IMinecraftFeature
@@ -341,8 +411,20 @@ public sealed class MinecraftWorldManagementFeature : IMinecraftFeature
         {
             MinecraftDistribution.Paper or MinecraftDistribution.Purpur => MinecraftRequirements.Unsupported(Key,
                 "Paper and Purpur store the Nether and the End in separate folders; switching such worlds safely is not supported."),
-            _ => MinecraftRequirements.Verified(Key,
-                $"The active world is {runtime.Layout.DataDirectory}/{runtime.Layout.ActiveWorld}; uploads are staged in {runtime.Layout.StagedWorldsDirectory}.")
+            _ => MinecraftRequirements.Verified(Key, (runtime.LevelSource switch
+            {
+                MinecraftPropertySource.File =>
+                    $"Every world keeps its folder name: the active world is the folder that level-name in " +
+                    $"{runtime.Layout.DataDirectory}/server.properties names, and switching worlds changes only that entry.",
+                MinecraftPropertySource.Environment =>
+                    $"The package fixes the world folder with LEVEL, which the image writes to server.properties on every " +
+                    $"start, so the active world is always stored as {runtime.Layout.DataDirectory}/{runtime.Layout.ActiveWorld}.",
+                _ =>
+                    (runtime.LevelSource is null
+                        ? "This version was verified before PlayVia could keep world names, so"
+                        : "The package customizes server.properties, so") +
+                    $" the active world is always stored as {runtime.Layout.DataDirectory}/{runtime.Layout.ActiveWorld}."
+            }) + $" Uploads are staged in {runtime.Layout.StagedWorldsDirectory}.")
         };
     }
 }

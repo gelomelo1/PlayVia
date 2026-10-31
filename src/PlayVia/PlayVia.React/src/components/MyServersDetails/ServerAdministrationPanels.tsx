@@ -517,9 +517,10 @@ export function GracefulShutdownPanel({ details }: FeaturePanelProps) {
     <p className="text-sm text-secondary-foreground">
       Stop and Restart save the world before the server stops
       {details.actions.shutdownCountdownSupported
-        ? ', and can warn players with an in-game five-minute countdown first'
+        ? ', and can warn players with an in-game five-minute countdown (with your own message) first'
         : ''}
-      . Use the Stop and Restart buttons at the top of this page.
+      . Use the Stop and Restart buttons at the top of this page; changes that
+      need a restart offer the same choices.
     </p>
   )
 }

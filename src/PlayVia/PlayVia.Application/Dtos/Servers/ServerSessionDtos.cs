@@ -7,12 +7,14 @@ namespace PlayVia.Application.Dtos.Servers;
 /// <summary>What the browser asks a session to do.</summary>
 public enum ServerSessionAction
 {
-    // Terminal: text written to the shell's standard input.
+    // Terminal: keystrokes and pasted text written to the pseudo-terminal.
     Input = 0,
     // Game console: one game command.
     Command = 1,
     // Ends the session (and the terminal's shell).
-    Terminate = 2
+    Terminate = 2,
+    // Terminal: the browser's terminal changed its size (Columns, Rows).
+    Resize = 3
 }
 
 /// <summary>What a session reports to the browser.</summary>
@@ -20,7 +22,8 @@ public enum ServerSessionEvent
 {
     // The session is open; SessionId identifies a terminal for reconnecting.
     Ready = 0,
-    // Terminal output as it was produced (possibly a partial line).
+    // Terminal output as it was produced: the raw pseudo-terminal stream,
+    // including control sequences, for a terminal emulator.
     Output = 1,
     // Game console: the response to one command.
     Result = 2,
@@ -45,7 +48,10 @@ public sealed record ServerSessionClientMessage(
     string? Data = null,
     // Game command (Command) and the client's ID to match its Result.
     string? Command = null,
-    int? CommandId = null);
+    int? CommandId = null,
+    // Terminal size in character cells (Resize).
+    int? Columns = null,
+    int? Rows = null);
 
 /// <summary>A server-to-browser frame.</summary>
 public sealed record ServerSessionServerMessage(

@@ -33,6 +33,9 @@ public sealed class ServerLifecyclePipelineTests
             return inner.ReportSucceededAsync(operationId, resultJson, cancellationToken);
         }
 
+        public Task ReportScheduleAsync(Guid operationId, DateTimeOffset? scheduledFor, CancellationToken cancellationToken) =>
+            inner.ReportScheduleAsync(operationId, scheduledFor, cancellationToken);
+
         public Task ReportFailedAsync(Guid operationId, ServerOperationFailure failure, CancellationToken cancellationToken)
         {
             recorder.Stages.Add(ServerOperationStage.Failed);

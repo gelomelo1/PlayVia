@@ -2,14 +2,23 @@ using PlayVia.Application.Services;
 
 namespace PlayVia.Application.Interfaces;
 
-// The container command line of a server: a shell inside the server's main
-// container, opened for its owner only. It is a capability of the hosting
-// runtime and does not depend on the game adapter.
+// The container command line of a server: a shell attached to a
+// pseudo-terminal inside the server's main container, opened for its owner
+// only. It is a capability of the hosting runtime and does not depend on the
+// game adapter.
 public interface IServerTerminalService
 {
     // Throws ServerRequestException when the server is missing or not owned,
     // the runtime cannot provide a terminal, or session limits are reached.
-    Task<ServerTerminalSession> OpenAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+    Task<ServerTerminalSession> OpenAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        TerminalSize size,
+        CancellationToken cancellationToken);
+
+    // Re-checks ownership and runtime access of a running session and ends it
+    // when either is gone. Returns whether the session may continue.
+    Task<bool> AuthorizeAsync(Guid ownerUserId, ServerTerminalSession session, CancellationToken cancellationToken);
 
     // The owner's still-running session of this server, or null.
     Task<ServerTerminalSession?> ResumeAsync(

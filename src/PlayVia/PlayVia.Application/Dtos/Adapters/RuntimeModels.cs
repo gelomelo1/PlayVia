@@ -60,9 +60,26 @@ public sealed record ContentLayout(
     string DataDirectory,
     string? ModsDirectory,
     string? StagedModsDirectory,
+    // The active world's folder name when WorldNameFile is null, otherwise
+    // the name used while the file does not set one yet.
     string? ActiveWorld,
     string? StagedWorldsDirectory,
-    string FileOwner);
+    string FileOwner,
+    // The configuration file that names the active world folder, when the
+    // game reads the name from a file the package leaves to the server: then
+    // every world keeps its own folder name and switching worlds changes that
+    // entry. Null when the folder name is fixed (always ActiveWorld).
+    ServerSettingsFile? WorldNameFile = null);
+
+// A configuration file in a game service's storage that PlayVia changes in
+// place, as the game's user.
+public sealed record ServerSettingsFile(
+    string Service,
+    // Absolute container folder and file name of the configuration file.
+    string Directory,
+    string FileName,
+    // The owner the file is written as (the game's user).
+    string FileUser);
 
 public sealed record ContentItem(
     string Name,
@@ -85,3 +102,42 @@ public sealed record ContentUploadFile(
     string TargetName,
     long SizeBytes,
     string? Description = null);
+
+public enum ProtectedFileAccess
+{
+    // Never listed as accessible: not opened, downloaded, changed or deleted.
+    Hidden = 0,
+    // A properties file shown and downloaded with the listed keys' values
+    // replaced by a placeholder; saving keeps the stored values.
+    RedactedProperties = 1
+}
+
+// A file in the server's persistent storage that holds credentials, as an
+// absolute path inside the game service's container.
+public sealed record ProtectedServerFile(
+    string ContainerPath,
+    ProtectedFileAccess Access,
+    IReadOnlyList<string> RedactedKeys,
+    string Reason);
+
+// Where a game stores its message of the day and how a change takes effect.
+// The file is changed in place: only the MOTD entry is rewritten.
+public sealed record MotdSetting(
+    string Service,
+    // Absolute container folder and file name of the configuration file.
+    string Directory,
+    string FileName,
+    // The owner the file is written as (the game's user).
+    string FileUser,
+    // True when the running game only reads the value at startup.
+    bool AppliesAfterRestart,
+    int MaxLength)
+{
+    public ServerSettingsFile File => new(Service, Directory, FileName, FileUser);
+}
+
+// A validated and normalized MOTD, or a rejection.
+public sealed record MotdValidation(string? Motd, string? RejectionCode, string? RejectionMessage)
+{
+    public bool IsValid => Motd is not null;
+}

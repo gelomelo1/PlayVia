@@ -30,6 +30,11 @@ public sealed class ServerInstance : Entity, IOwnedEntity, ISoftDeletable
     // running. The backend derives uptime from it.
     public DateTimeOffset? RunningSince { get; set; }
 
+    // Since when the server's main container runs in maintenance mode (its
+    // storage without the game); null otherwise. The game's runtime state is
+    // stopped or failed meanwhile.
+    public DateTimeOffset? MaintenanceSince { get; set; }
+
     public DateTimeOffset? DeletedAt { get; set; }
 
     public ApplicationUser OwnerUser { get; set; } = null!;

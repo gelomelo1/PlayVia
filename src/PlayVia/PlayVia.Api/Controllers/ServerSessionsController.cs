@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using PlayVia.Api.Extensions;
 using PlayVia.Api.Realtime;
 using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Interfaces;
 
 namespace PlayVia.Api.Controllers;
 
@@ -22,9 +23,16 @@ public sealed class ServerSessionsController(
     ILogger<ServerSessionsController> logger) : ControllerBase
 {
     // The container command line; sessionId reconnects to a running shell.
+    // columns and rows are the browser terminal's initial size.
     [HttpGet("terminal/session")]
-    public Task Terminal(Guid serverId, [FromQuery] Guid? sessionId) =>
-        AcceptAsync((socket, userId) => terminal.RunAsync(socket, userId, serverId, sessionId, HttpContext.RequestAborted));
+    public Task Terminal(Guid serverId, [FromQuery] Guid? sessionId, [FromQuery] int? columns, [FromQuery] int? rows) =>
+        AcceptAsync((socket, userId) => terminal.RunAsync(
+            socket,
+            userId,
+            serverId,
+            sessionId,
+            new TerminalSize(columns ?? TerminalSize.Default.Columns, rows ?? TerminalSize.Default.Rows),
+            HttpContext.RequestAborted));
 
     // The game server console.
     [HttpGet("console/session")]

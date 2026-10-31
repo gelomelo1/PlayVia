@@ -122,11 +122,17 @@ public static class ServerLifecyclePolicy
             ServerOperationType.Restart when !provisioned => "server_not_provisioned",
             ServerOperationType.Restart when instance.RuntimeState != ServerRuntimeState.Running =>
                 "server_not_running",
-            ServerOperationType.UpdateConfiguration or ServerOperationType.ManageMods or ServerOperationType.ManageWorlds
-                when !provisioned => "server_not_provisioned",
+            ServerOperationType.UpdateConfiguration or ServerOperationType.ManageMods or ServerOperationType.ManageWorlds or
+                ServerOperationType.UpdateMotd or ServerOperationType.StartMaintenance when !provisioned => "server_not_provisioned",
+            // Maintenance replaces the game, so it starts only while the game is not running.
+            ServerOperationType.StartMaintenance when instance.MaintenanceSince is not null => "maintenance_active",
+            ServerOperationType.StartMaintenance when instance.RuntimeState is not (ServerRuntimeState.Stopped or ServerRuntimeState.Failed) =>
+                "server_not_stopped",
+            ServerOperationType.StopMaintenance when instance.MaintenanceSince is null => "maintenance_not_active",
             ServerOperationType.Start or ServerOperationType.Stop or ServerOperationType.Delete or
                 ServerOperationType.Restart or ServerOperationType.UpdateConfiguration or
-                ServerOperationType.ManageMods or ServerOperationType.ManageWorlds => null,
+                ServerOperationType.ManageMods or ServerOperationType.ManageWorlds or ServerOperationType.UpdateMotd or
+                ServerOperationType.StartMaintenance or ServerOperationType.StopMaintenance => null,
             _ => "operation_not_supported"
         };
     }

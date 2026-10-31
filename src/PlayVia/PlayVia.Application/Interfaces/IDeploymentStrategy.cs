@@ -101,17 +101,53 @@ public interface IDeploymentStrategy
         int tail,
         CancellationToken cancellationToken);
 
+    // Maintenance mode: the main service's container with the server's
+    // storage but without the game (see IContainerRuntime). Starting the game
+    // (StartAsync) and deleting the server remove it.
+    Task StartMaintenanceAsync(ServerRuntimeReference server, CancellationToken cancellationToken);
+
+    Task StopMaintenanceAsync(ServerRuntimeReference server, CancellationToken cancellationToken);
+
     // Starts the shell inside the server's main running container (the
-    // readiness service, otherwise the first running service). The target
-    // is resolved from the instance only; clients never choose a container.
+    // readiness service, otherwise the first running service), or the
+    // maintenance container when nothing else runs, attached to a
+    // pseudo-terminal of the given size. The target is resolved from the
+    // instance only; clients never choose a container.
     Task<ServerShell> OpenShellAsync(
         ServerRuntimeReference server,
         IReadOnlyList<string> shell,
         string? user,
+        TerminalSize size,
+        CancellationToken cancellationToken);
+
+    // The server's persistent storage: its main service (the readiness
+    // service, otherwise the first service), whether it runs, and the named
+    // volumes mounted into it. Resolved from the instance only.
+    Task<ServerStorage> GetStorageAsync(ServerRuntimeReference server, CancellationToken cancellationToken);
+
+    // Runs fixed file-management arguments in the service as the given user,
+    // whether or not the server is running; input is copied to standard input.
+    Task<ContainerCommandResult> RunFileCommandAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        Stream? input,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Streams the standard output of fixed arguments (a file download).
+    Task<Stream> OpenFileStreamAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
         CancellationToken cancellationToken);
 }
 
-public sealed record ServerShell(string Service, IInteractiveProcess Process);
+public sealed record ServerShell(string Service, ITerminalProcess Process);
+
+public sealed record ServerStorage(string Service, bool Running, IReadOnlyList<ContainerVolumeMount> Volumes);
 
 public interface IDeploymentStrategyResolver
 {

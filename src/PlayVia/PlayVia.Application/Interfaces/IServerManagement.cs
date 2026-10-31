@@ -49,6 +49,14 @@ public interface IServerManagementService
 
     Task CancelOperationAsync(Guid ownerUserId, Guid serverId, Guid operationId, CancellationToken cancellationToken);
 
+    // Starts or ends maintenance mode (StartMaintenance or StopMaintenance).
+    Task<ServerOperationAcceptedDto> RequestMaintenanceAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        ServerOperationType type,
+        string? idempotencyKey,
+        CancellationToken cancellationToken);
+
     Task<ServerBackupsDto> GetBackupsAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
 }
 
@@ -70,6 +78,20 @@ public interface IServerAdministrationService
     Task<GameActionResultDto> ChangeOperatorAsync(Guid ownerUserId, Guid serverId, OperatorChangeRequest request, CancellationToken cancellationToken);
 
     Task<ServerLogDto> GetLogAsync(Guid ownerUserId, Guid serverId, int lines, CancellationToken cancellationToken);
+}
+
+// The message of the day: read from the server's configuration file (and,
+// while it runs, from what it reports), changed by a tracked operation that
+// restarts a running server with the owner's restart choice.
+public interface IServerMotdService
+{
+    Task<ServerMotdDto> GetAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken);
+
+    Task<ServerOperationAcceptedDto> UpdateAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        UpdateMotdRequest request,
+        CancellationToken cancellationToken);
 }
 
 // Mods and worlds in a server's persistent storage.
@@ -104,6 +126,14 @@ public interface IServerContentService
         Guid ownerUserId,
         Guid serverId,
         WorldActivationRequest request,
+        CancellationToken cancellationToken);
+
+    // Removes a staged mod or world; the server keeps running.
+    Task<ServerOperationAcceptedDto> DeleteStagedAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        ServerOperationType type,
+        StagedContentDeletionRequest request,
         CancellationToken cancellationToken);
 }
 

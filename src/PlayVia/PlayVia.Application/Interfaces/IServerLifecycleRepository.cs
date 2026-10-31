@@ -53,6 +53,12 @@ public interface IServerLifecycleRepository
         ServerDeploymentHandle? handle = null,
         bool clearHandle = false);
 
+    // Records whether the server runs in maintenance mode (since when), or not (null).
+    Task RecordMaintenanceAsync(
+        Guid serverInstanceId,
+        DateTimeOffset? since,
+        CancellationToken cancellationToken);
+
     // Confirmed removal: runtime state Deleted, DeletedAt set, handle cleared.
     Task MarkDeletedAsync(
         Guid serverInstanceId,
@@ -91,6 +97,13 @@ public interface IMyServersRepository
     Task<ServerCardEntry?> GetServerAsync(
         Guid ownerUserId,
         Guid serverId,
+        CancellationToken cancellationToken);
+
+    // One operation of an owned, non-deleted server.
+    Task<ServerOperationEntry?> GetOperationAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        Guid operationId,
         CancellationToken cancellationToken);
 }
 

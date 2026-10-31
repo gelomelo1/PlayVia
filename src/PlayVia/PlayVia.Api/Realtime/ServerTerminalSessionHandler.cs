@@ -1,15 +1,18 @@
 using System.Net.WebSockets;
 using PlayVia.Application.Dtos.Servers;
+using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Exceptions;
 using PlayVia.Application.Interfaces;
 using PlayVia.Application.Services;
 
 namespace PlayVia.Api.Realtime;
 
-// Connects one WebSocket to a container command line session. Input frames
-// are written to the shell's standard input; its output streams back as it is
-// produced. A lost connection leaves the shell running for the reconnect grace
-// period, and reconnecting with the session ID replays the buffered output.
+// Connects one WebSocket to a container command line session: a shell on a
+// pseudo-terminal. Input frames (keystrokes) are written to the terminal,
+// resize frames change its window size, and its raw output streams back as it
+// is produced. While connected, ownership and runtime access are re-checked
+// periodically. A lost connection leaves the shell running for the reconnect
+// grace period, and reconnecting with the session ID replays the buffered output.
 public sealed class ServerTerminalSessionHandler(
     IServerTerminalService terminals,
     ServerSessionRateLimiter rateLimiter,
@@ -22,6 +25,7 @@ public sealed class ServerTerminalSessionHandler(
         Guid userId,
         Guid serverId,
         Guid? sessionId,
+        TerminalSize size,
         CancellationToken requestAborted)
     {
         ServerTerminalSession session;
@@ -29,7 +33,7 @@ public sealed class ServerTerminalSessionHandler(
         {
             session = sessionId is { } id && await terminals.ResumeAsync(userId, serverId, id, requestAborted) is { } resumed
                 ? resumed
-                : await terminals.OpenAsync(userId, serverId, requestAborted);
+                : await terminals.OpenAsync(userId, serverId, size, requestAborted);
         }
         catch (ServerRequestException exception)
         {
@@ -51,6 +55,8 @@ public sealed class ServerTerminalSessionHandler(
             CancellationToken.None,
             TaskContinuationOptions.None,
             TaskScheduler.Default).Unwrap();
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+        var authorization = KeepAuthorizedAsync(session, userId, connection.Token);
 
         try
         {
@@ -63,11 +69,14 @@ public sealed class ServerTerminalSessionHandler(
                         break;
                     case ServerSessionAction.Input:
                         break;
+                    case ServerSessionAction.Resize:
+                        await ResizeAsync(socket, session, userId, message, requestAborted);
+                        break;
                     case ServerSessionAction.Terminate:
                         await session.TerminateAsync();
                         break;
                     default:
-                        await SendErrorAsync(socket, "action_not_supported", "The container command line accepts input only.", requestAborted);
+                        await SendErrorAsync(socket, "action_not_supported", "The container command line accepts input and resize messages only.", requestAborted);
                         break;
                 }
             }
@@ -83,6 +92,8 @@ public sealed class ServerTerminalSessionHandler(
         }
         finally
         {
+            await connection.CancelAsync();
+            await authorization;
             await session.DetachAsync(sink);
         }
 
@@ -117,6 +128,67 @@ public sealed class ServerTerminalSessionHandler(
         catch (InvalidOperationException)
         {
             await SendErrorAsync(socket, "session_ended", "The shell no longer accepts input.", cancellationToken);
+        }
+    }
+
+    private async Task ResizeAsync(
+        ServerSessionSocket socket,
+        ServerTerminalSession session,
+        Guid userId,
+        ServerSessionClientMessage message,
+        CancellationToken cancellationToken)
+    {
+        var size = new TerminalSize(message.Columns ?? 0, message.Rows ?? 0);
+        if (!size.IsValid)
+        {
+            await SendErrorAsync(socket, "terminal_size_invalid",
+                $"The terminal must have 2-{TerminalSize.MaxColumns} columns and 1-{TerminalSize.MaxRows} rows.", cancellationToken);
+            return;
+        }
+
+        if (!rateLimiter.TryAcquire($"terminal:{userId}", options.MaxTerminalInputsPerMinute, TimeSpan.FromMinutes(1)))
+        {
+            await SendErrorAsync(socket, "rate_limited", "Too many messages were sent. Wait a moment.", cancellationToken);
+            return;
+        }
+
+        try
+        {
+            await session.ResizeAsync(size, cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            await SendErrorAsync(socket, "session_ended", "The shell has ended.", cancellationToken);
+        }
+        catch (ContainerRuntimeException exception)
+        {
+            logger.LogInformation(exception, "Terminal session {SessionId} could not be resized.", session.Id);
+            await SendErrorAsync(socket, "resize_failed", "The terminal could not be resized.", cancellationToken);
+        }
+    }
+
+    // Ends the session as soon as the owner loses the server or its runtime.
+    private async Task KeepAuthorizedAsync(ServerTerminalSession session, Guid userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!session.HasEnded)
+            {
+                await Task.Delay(options.TerminalAuthorizationInterval, timeProvider, cancellationToken);
+                if (!await terminals.AuthorizeAsync(userId, session, cancellationToken))
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The connection closed.
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "Re-authorizing terminal session {SessionId} failed; ending it.", session.Id);
+            await session.TerminateAsync();
         }
     }
 

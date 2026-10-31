@@ -5,10 +5,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { BackupDecision } from './backupDecision'
+import type { ServerRestartOptions } from './serverRestartOptions'
 
 export interface ModChangeRequest {
   fileName: string
   backup: BackupDecision
   /** @nullable */
   idempotencyKey?: string | null
+  restart?: null | ServerRestartOptions
 }

@@ -16,20 +16,35 @@ export type ServerSessionStatus =
 
 const MAX_RECONNECT_ATTEMPTS = 5
 
+/** A terminal's size in character cells. */
+export interface TerminalSize {
+  columns: number
+  rows: number
+}
+
 export function serverSessionUrl(
   serverId: string,
   kind: ServerSessionKind,
   sessionId?: string | null,
+  size?: TerminalSize | null,
 ) {
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ''
-  return `${scheme}://${window.location.host}/api/my-servers/${serverId}/${kind}/session${query}`
+  const query = new URLSearchParams()
+  if (sessionId) query.set('sessionId', sessionId)
+  if (size) {
+    query.set('columns', String(size.columns))
+    query.set('rows', String(size.rows))
+  }
+  const search = query.toString() ? `?${query.toString()}` : ''
+  return `${scheme}://${window.location.host}/api/my-servers/${serverId}/${kind}/session${search}`
 }
 
 interface UseServerSessionOptions {
   serverId: string
   kind: ServerSessionKind
   onMessage: (message: ServerSessionServerMessage) => void
+  /** The terminal's current size, sent when a terminal session (re)connects. */
+  getSize?: () => TerminalSize | null
 }
 
 /**
@@ -42,6 +57,7 @@ export function useServerSession({
   serverId,
   kind,
   onMessage,
+  getSize,
 }: UseServerSessionOptions) {
   const [status, setStatus] = useState<ServerSessionStatus>('idle')
   const socket = useRef<WebSocket | null>(null)
@@ -50,16 +66,18 @@ export function useServerSession({
   const attempts = useRef(0)
   const retryTimer = useRef<number | undefined>(undefined)
   const handler = useRef(onMessage)
+  const size = useRef(getSize)
   // Retries call the latest open() through a ref.
   const reopen = useRef<() => void>(() => {})
   useEffect(() => {
     handler.current = onMessage
-  }, [onMessage])
+    size.current = getSize
+  }, [onMessage, getSize])
 
   const open = useCallback(() => {
     window.clearTimeout(retryTimer.current)
     const ws = new WebSocket(
-      serverSessionUrl(serverId, kind, sessionId.current),
+      serverSessionUrl(serverId, kind, sessionId.current, size.current?.()),
     )
     socket.current = ws
     ws.onmessage = (event) => {

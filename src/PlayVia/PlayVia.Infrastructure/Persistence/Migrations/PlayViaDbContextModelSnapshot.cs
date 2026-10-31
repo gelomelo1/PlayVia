@@ -265,7 +265,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "player-list",
                             Kind = "Query",
                             Name = "Player list",
-                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -280,7 +280,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "tps",
                             Kind = "Query",
                             Name = "Server TPS",
-                            Requirements = "Minecraft 1.20.3 or newer (the /tick command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false. Minecraft 1.20.3 or newer (the /tick command).",
                             Status = "Available",
                             Unit = "ticks/s"
                         },
@@ -295,7 +295,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "mspt",
                             Kind = "Query",
                             Name = "Server MSPT",
-                            Requirements = "Minecraft 1.20.3 or newer (the /tick command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false. Minecraft 1.20.3 or newer (the /tick command).",
                             Status = "Available",
                             Unit = "ms"
                         },
@@ -304,13 +304,13 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Id = new Guid("019a2a00-0000-7000-8000-000000000106"),
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Number of entities in loaded chunks, counted with /execute if entity @e.",
+                            Description = "Number of entities in loaded chunks of all worlds, counted with /execute if entity @e.",
                             DisplayOrder = 50,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "loaded-entities",
                             Kind = "Query",
                             Name = "Loaded entities",
-                            Requirements = "Minecraft 1.13 or newer (the /execute command) and The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Loaded entities requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false. Minecraft 1.13 or newer (the /execute command).",
                             Status = "Available",
                             Unit = "entities"
                         },
@@ -319,14 +319,14 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Id = new Guid("019a2a00-0000-7000-8000-000000000105"),
                             Category = "Metrics",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 28, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Description = "Number of chunks currently loaded.",
+                            Description = "Number of chunks currently loaded in all worlds, reported by /paper chunkinfo.",
                             DisplayOrder = 60,
                             GameAdapterId = new Guid("019a2a00-0000-7000-8000-000000000001"),
                             Key = "loaded-chunks",
                             Kind = "Query",
                             Name = "Loaded chunks",
-                            Requirements = "Minecraft commands do not report loaded chunks. A server-side metrics integration is required and PlayVia does not provide one yet.",
-                            Status = "ComingSoon",
+                            Requirements = "Loaded chunks requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false. Only Paper reports loaded chunks (/paper chunkinfo, verified on Paper 26.x); Vanilla, Fabric, Quilt, Forge and NeoForge have no command for it, and Purpur is not verified.",
+                            Status = "Available",
                             Unit = "chunks"
                         },
                         new
@@ -355,7 +355,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "game-commands",
                             Kind = "Console",
                             Name = "Game server console",
-                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -370,7 +370,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "player-kick",
                             Kind = "Management",
                             Name = "Kick players",
-                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -400,7 +400,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "whitelist",
                             Kind = "Management",
                             Name = "Whitelist",
-                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -415,7 +415,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "motd",
                             Kind = "Management",
                             Name = "Message of the day",
-                            Requirements = "Minecraft has no console command that changes the MOTD of a running server, so the Minecraft adapter does not implement it. Change it on the Config tab if the server definition exposes it.",
+                            Requirements = "server.properties in the itzg/minecraft-server image's data volume, and a package that does not set MOTD (or CUSTOM_SERVER_PROPERTIES) in the environment. Minecraft has no command that changes the MOTD of a running server, so only the motd entry of server.properties is changed and the server is restarted.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -445,7 +445,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "player-messages",
                             Kind = "Management",
                             Name = "Send messages",
-                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -475,7 +475,7 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                             Key = "operators",
                             Kind = "Management",
                             Name = "Operators",
-                            Requirements = "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled). The operator list is read from ops.json in the image's data folder.",
+                            Requirements = "Requires RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the itzg/minecraft-server image, so ENABLE_RCON must not be false. The operator list is read from ops.json in the image's data folder.",
                             Status = "Available",
                             Unit = ""
                         },
@@ -1584,6 +1584,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<DateTimeOffset?>("MaintenanceSince")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -1728,6 +1731,9 @@ namespace PlayVia.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset?>("ScheduledFor")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("ServerInstanceId")
                         .HasColumnType("uuid");

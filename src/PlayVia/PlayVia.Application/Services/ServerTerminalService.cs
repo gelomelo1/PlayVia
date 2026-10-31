@@ -8,7 +8,8 @@ namespace PlayVia.Application.Services;
 // Opens container command line sessions. The container is resolved by the
 // deployment strategy from the owned instance; the shell, its arguments and
 // its (non-root by default) user come from configuration, never from the
-// client. Every open and resume re-checks ownership and runtime access.
+// client. Every open and resume, and periodically every connection,
+// re-checks ownership and runtime access.
 public sealed class ServerTerminalService(
     IServerManagementRepository repository,
     ServerCapabilityEvaluator capabilities,
@@ -24,10 +25,19 @@ public sealed class ServerTerminalService(
     public async Task<ServerTerminalSession> OpenAsync(
         Guid ownerUserId,
         Guid serverId,
+        TerminalSize size,
         CancellationToken cancellationToken)
     {
+        if (!size.IsValid)
+        {
+            throw new ServerRequestException(
+                ServerRequestFailureKind.Validation,
+                "terminal_size_invalid",
+                $"The terminal must have 2-{TerminalSize.MaxColumns} columns and 1-{TerminalSize.MaxRows} rows.");
+        }
+
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
-        capabilities.RequireRuntime(context, requiresRunning: true, CapabilityName);
+        capabilities.RequireRuntime(context, requiresRunning: true, CapabilityName, allowMaintenance: true);
 
         using var reservation = sessions.TryReserve(ownerUserId, serverId, out var rejection)
             ?? throw new ServerRequestException(ServerRequestFailureKind.Conflict, "session_limit_reached", rejection!);
@@ -44,6 +54,7 @@ public sealed class ServerTerminalService(
                     ServerReadiness.From(monitorRegistry.Parse(card.MonitoringConfigurationJson).Configuration)),
                 options.TerminalShell,
                 options.TerminalUser,
+                size,
                 cancellationToken);
         }
         catch (DeploymentException exception)
@@ -72,21 +83,28 @@ public sealed class ServerTerminalService(
         CancellationToken cancellationToken)
     {
         var session = sessions.Find(ownerUserId, serverId, sessionId);
-        if (session is null)
-        {
-            return null;
-        }
+        return session is not null && await AuthorizeAsync(ownerUserId, session, cancellationToken) ? session : null;
+    }
 
+    public async Task<bool> AuthorizeAsync(
+        Guid ownerUserId,
+        ServerTerminalSession session,
+        CancellationToken cancellationToken)
+    {
         // The server may have been deleted, stopped or transferred meanwhile.
-        var context = await repository.GetContextAsync(ownerUserId, serverId, cancellationToken);
+        var context = session.OwnerUserId == ownerUserId
+            ? await repository.GetContextAsync(ownerUserId, session.ServerId, cancellationToken)
+            : null;
         if (context is null ||
-            capabilities.EvaluateRuntime(context, requiresRunning: true).Availability != FeatureAvailability.Available)
+            capabilities.EvaluateRuntime(context, requiresRunning: true, allowMaintenance: true).Availability != FeatureAvailability.Available)
         {
-            await session.TerminateAsync();
-            return null;
+            logger.LogInformation(
+                "Terminal session {SessionId} of server {ServerId} is no longer authorized.", session.Id, session.ServerId);
+            await session.EndAsync("unauthorized", "The session ended because the server is no longer available to you.");
+            return false;
         }
 
-        return session;
+        return !session.HasEnded;
     }
 
     private async Task<ServerManagementContext> RequireContextAsync(

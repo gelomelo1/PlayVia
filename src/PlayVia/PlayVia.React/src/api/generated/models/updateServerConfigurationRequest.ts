@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { BackupDecision } from './backupDecision'
+import type { ServerRestartOptions } from './serverRestartOptions'
 import type { UpdateServerConfigurationRequestConfiguration } from './updateServerConfigurationRequestConfiguration'
 
 export interface UpdateServerConfigurationRequest {
@@ -13,4 +14,5 @@ export interface UpdateServerConfigurationRequest {
   backup: BackupDecision
   /** @nullable */
   idempotencyKey?: string | null
+  restart?: null | ServerRestartOptions
 }

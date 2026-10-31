@@ -10,8 +10,16 @@ cards with persisted operation progress, monitoring snapshots, backend-calculate
 uptime and aggregates, and accepts create, start, stop and delete requests with
 `202 Accepted` and the started operation. `ServerDraftsController`
 (`/api/my-servers/drafts`) saves, lists, updates, deletes and launches Create
-Server drafts. Rejections are problem details with a stable `errorCode` and safe
-`issues` (see `Middleware/ServerRequestExceptionHandler`).
+Server drafts. `GET /api/my-servers/{id}/operations/{operationId}` returns one
+operation's progress and outcome, also after it finished. Rejections are problem
+details with a stable `errorCode` and safe `issues`.
+
+The controllers of `/api/my-servers` derive from `OwnerControllerBase`: its
+`RunAsync`, `AcceptAsync` and `RespondAsync` resolve the signed-in user and
+answer the expected outcomes (a `ServerRequestException`, or a request the
+client abandoned: 499) inside application code, with the same mapping as the
+exception handlers (`Middleware/ServerRequestProblems`). Other exceptions still
+reach the exception handlers.
 
 `ServerManagementController` and `ServerAdministrationController`
 (`/api/my-servers/{id}/…`) serve the server details page.

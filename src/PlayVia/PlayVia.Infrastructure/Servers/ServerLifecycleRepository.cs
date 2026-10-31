@@ -281,6 +281,7 @@ public sealed class ServerLifecycleRepository(
                 operation.ServerInstance.ServerDefinitionVersion.MonitoringConfigurationJson,
                 operation.PayloadJson,
                 operation.ServerInstance.ConfigurationRevision,
+                operation.ServerInstance.MaintenanceSince,
                 operation.ServerInstance.ServerDefinitionVersion.AdapterConfigurationJson,
                 VerifiedFeatures = operation.ServerInstance.ServerDefinitionVersion.Features
                     .Where(feature => feature.Verification == FeatureVerification.Verified)
@@ -326,7 +327,8 @@ public sealed class ServerLifecycleRepository(
             row.PayloadJson,
             row.ConfigurationRevision,
             row.AdapterConfigurationJson,
-            row.VerifiedFeatures);
+            row.VerifiedFeatures,
+            row.MaintenanceSince);
     }
 
     public async Task<bool> IsCancellationRequestedAsync(Guid operationId, CancellationToken cancellationToken) =>
@@ -419,6 +421,12 @@ public sealed class ServerLifecycleRepository(
                 }
             },
             cancellationToken);
+
+    public Task RecordMaintenanceAsync(
+        Guid serverInstanceId,
+        DateTimeOffset? since,
+        CancellationToken cancellationToken) =>
+        UpdateInstanceAsync(serverInstanceId, instance => instance.MaintenanceSince = since, cancellationToken);
 
     public Task MarkDeletedAsync(
         Guid serverInstanceId,

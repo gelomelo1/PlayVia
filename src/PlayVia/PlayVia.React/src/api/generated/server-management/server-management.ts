@@ -33,10 +33,14 @@ import type {
   ServerLiveStatisticsDto,
   ServerMetricHistoryDto,
   ServerModsDto,
+  ServerMotdDto,
   ServerOperationAcceptedDto,
+  ServerOperationRequest,
   ServerResourceUsageDto,
   ServerShutdownRequest,
   ServerWorldsDto,
+  StagedContentDeletionRequest,
+  UpdateMotdRequest,
   UpdateServerConfigurationRequest,
   WorldActivationRequest,
 } from '../models'
@@ -1216,6 +1220,207 @@ export const usePostApiMyServersServerIdOperationsOperationIdCancel = <
     queryClient,
   )
 }
+export const postApiMyServersServerIdMaintenanceStart = (
+  serverId: string,
+  nullServerOperationRequest?: null | ServerOperationRequest,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerOperationAcceptedDto>(
+    {
+      url: `/api/my-servers/${serverId}/maintenance/start`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: nullServerOperationRequest,
+      signal,
+    },
+    options,
+  )
+}
+
+export const getPostApiMyServersServerIdMaintenanceStartMutationKey = () =>
+  ['postApiMyServersServerIdMaintenanceStart'] as const
+
+export const getPostApiMyServersServerIdMaintenanceStartMutationOptions = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStart>>,
+    TError,
+    PostApiMyServersServerIdMaintenanceStartMutationVariables,
+    TContext
+  >
+  request?: SecondParameter<typeof customInstance>
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStart>>,
+  TError,
+  PostApiMyServersServerIdMaintenanceStartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostApiMyServersServerIdMaintenanceStartMutationKey()
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStart>>,
+    PostApiMyServersServerIdMaintenanceStartMutationVariables
+  > = (props) => {
+    const { serverId, data } = props ?? {}
+
+    return postApiMyServersServerIdMaintenanceStart(
+      serverId,
+      data,
+      requestOptions,
+    )
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PostApiMyServersServerIdMaintenanceStartMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStart>>
+  >
+export type PostApiMyServersServerIdMaintenanceStartMutationBody =
+  null | ServerOperationRequest | undefined
+export type PostApiMyServersServerIdMaintenanceStartMutationError =
+  ProblemDetails
+export type PostApiMyServersServerIdMaintenanceStartMutationVariables = {
+  serverId: string
+  data?: null | ServerOperationRequest
+}
+
+export const usePostApiMyServersServerIdMaintenanceStart = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStart>>,
+      TError,
+      PostApiMyServersServerIdMaintenanceStartMutationVariables,
+      TContext
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStart>>,
+  TError,
+  PostApiMyServersServerIdMaintenanceStartMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPostApiMyServersServerIdMaintenanceStartMutationOptions(options),
+    queryClient,
+  )
+}
+export const postApiMyServersServerIdMaintenanceStop = (
+  serverId: string,
+  nullServerOperationRequest?: null | ServerOperationRequest,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerOperationAcceptedDto>(
+    {
+      url: `/api/my-servers/${serverId}/maintenance/stop`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: nullServerOperationRequest,
+      signal,
+    },
+    options,
+  )
+}
+
+export const getPostApiMyServersServerIdMaintenanceStopMutationKey = () =>
+  ['postApiMyServersServerIdMaintenanceStop'] as const
+
+export const getPostApiMyServersServerIdMaintenanceStopMutationOptions = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStop>>,
+    TError,
+    PostApiMyServersServerIdMaintenanceStopMutationVariables,
+    TContext
+  >
+  request?: SecondParameter<typeof customInstance>
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStop>>,
+  TError,
+  PostApiMyServersServerIdMaintenanceStopMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostApiMyServersServerIdMaintenanceStopMutationKey()
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStop>>,
+    PostApiMyServersServerIdMaintenanceStopMutationVariables
+  > = (props) => {
+    const { serverId, data } = props ?? {}
+
+    return postApiMyServersServerIdMaintenanceStop(
+      serverId,
+      data,
+      requestOptions,
+    )
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PostApiMyServersServerIdMaintenanceStopMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStop>>
+>
+export type PostApiMyServersServerIdMaintenanceStopMutationBody =
+  null | ServerOperationRequest | undefined
+export type PostApiMyServersServerIdMaintenanceStopMutationError =
+  ProblemDetails
+export type PostApiMyServersServerIdMaintenanceStopMutationVariables = {
+  serverId: string
+  data?: null | ServerOperationRequest
+}
+
+export const usePostApiMyServersServerIdMaintenanceStop = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStop>>,
+      TError,
+      PostApiMyServersServerIdMaintenanceStopMutationVariables,
+      TContext
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postApiMyServersServerIdMaintenanceStop>>,
+  TError,
+  PostApiMyServersServerIdMaintenanceStopMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPostApiMyServersServerIdMaintenanceStopMutationOptions(options),
+    queryClient,
+  )
+}
 export const getApiMyServersServerIdBackups = (
   serverId: string,
   options?: SecondParameter<typeof customInstance>,
@@ -1838,6 +2043,101 @@ export const usePostApiMyServersServerIdModsDeactivate = <
     queryClient,
   )
 }
+export const postApiMyServersServerIdModsDelete = (
+  serverId: string,
+  stagedContentDeletionRequest: StagedContentDeletionRequest,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerOperationAcceptedDto>(
+    {
+      url: `/api/my-servers/${serverId}/mods/delete`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: stagedContentDeletionRequest,
+      signal,
+    },
+    options,
+  )
+}
+
+export const getPostApiMyServersServerIdModsDeleteMutationKey = () =>
+  ['postApiMyServersServerIdModsDelete'] as const
+
+export const getPostApiMyServersServerIdModsDeleteMutationOptions = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postApiMyServersServerIdModsDelete>>,
+    TError,
+    PostApiMyServersServerIdModsDeleteMutationVariables,
+    TContext
+  >
+  request?: SecondParameter<typeof customInstance>
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postApiMyServersServerIdModsDelete>>,
+  TError,
+  PostApiMyServersServerIdModsDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostApiMyServersServerIdModsDeleteMutationKey()
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postApiMyServersServerIdModsDelete>>,
+    PostApiMyServersServerIdModsDeleteMutationVariables
+  > = (props) => {
+    const { serverId, data } = props ?? {}
+
+    return postApiMyServersServerIdModsDelete(serverId, data, requestOptions)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PostApiMyServersServerIdModsDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postApiMyServersServerIdModsDelete>>
+>
+export type PostApiMyServersServerIdModsDeleteMutationBody =
+  StagedContentDeletionRequest
+export type PostApiMyServersServerIdModsDeleteMutationError = ProblemDetails
+export type PostApiMyServersServerIdModsDeleteMutationVariables = {
+  serverId: string
+  data: StagedContentDeletionRequest
+}
+
+export const usePostApiMyServersServerIdModsDelete = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postApiMyServersServerIdModsDelete>>,
+      TError,
+      PostApiMyServersServerIdModsDeleteMutationVariables,
+      TContext
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postApiMyServersServerIdModsDelete>>,
+  TError,
+  PostApiMyServersServerIdModsDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPostApiMyServersServerIdModsDeleteMutationOptions(options),
+    queryClient,
+  )
+}
 export const getApiMyServersServerIdWorlds = (
   serverId: string,
   options?: SecondParameter<typeof customInstance>,
@@ -2202,6 +2502,359 @@ export const usePostApiMyServersServerIdWorldsActivate = <
 > => {
   return useMutation(
     getPostApiMyServersServerIdWorldsActivateMutationOptions(options),
+    queryClient,
+  )
+}
+export const postApiMyServersServerIdWorldsDelete = (
+  serverId: string,
+  stagedContentDeletionRequest: StagedContentDeletionRequest,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerOperationAcceptedDto>(
+    {
+      url: `/api/my-servers/${serverId}/worlds/delete`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: stagedContentDeletionRequest,
+      signal,
+    },
+    options,
+  )
+}
+
+export const getPostApiMyServersServerIdWorldsDeleteMutationKey = () =>
+  ['postApiMyServersServerIdWorldsDelete'] as const
+
+export const getPostApiMyServersServerIdWorldsDeleteMutationOptions = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postApiMyServersServerIdWorldsDelete>>,
+    TError,
+    PostApiMyServersServerIdWorldsDeleteMutationVariables,
+    TContext
+  >
+  request?: SecondParameter<typeof customInstance>
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postApiMyServersServerIdWorldsDelete>>,
+  TError,
+  PostApiMyServersServerIdWorldsDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPostApiMyServersServerIdWorldsDeleteMutationKey()
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postApiMyServersServerIdWorldsDelete>>,
+    PostApiMyServersServerIdWorldsDeleteMutationVariables
+  > = (props) => {
+    const { serverId, data } = props ?? {}
+
+    return postApiMyServersServerIdWorldsDelete(serverId, data, requestOptions)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PostApiMyServersServerIdWorldsDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postApiMyServersServerIdWorldsDelete>>
+>
+export type PostApiMyServersServerIdWorldsDeleteMutationBody =
+  StagedContentDeletionRequest
+export type PostApiMyServersServerIdWorldsDeleteMutationError = ProblemDetails
+export type PostApiMyServersServerIdWorldsDeleteMutationVariables = {
+  serverId: string
+  data: StagedContentDeletionRequest
+}
+
+export const usePostApiMyServersServerIdWorldsDelete = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof postApiMyServersServerIdWorldsDelete>>,
+      TError,
+      PostApiMyServersServerIdWorldsDeleteMutationVariables,
+      TContext
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof postApiMyServersServerIdWorldsDelete>>,
+  TError,
+  PostApiMyServersServerIdWorldsDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPostApiMyServersServerIdWorldsDeleteMutationOptions(options),
+    queryClient,
+  )
+}
+export const getApiMyServersServerIdMotd = (
+  serverId: string,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerMotdDto>(
+    { url: `/api/my-servers/${serverId}/motd`, method: 'GET', signal },
+    options,
+  )
+}
+
+export const getGetApiMyServersServerIdMotdQueryKey = (serverId: string) => {
+  return [`/api/my-servers/${serverId}/motd`] as const
+}
+
+export const getGetApiMyServersServerIdMotdQueryOptions = <
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetApiMyServersServerIdMotdQueryKey(serverId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>
+  > = ({ signal }) =>
+    getApiMyServersServerIdMotd(serverId, requestOptions, signal)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: serverId !== null && serverId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiMyServersServerIdMotdQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>
+>
+export type GetApiMyServersServerIdMotdQueryError = ProblemDetails
+
+export function useGetApiMyServersServerIdMotd<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+          TError,
+          Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiMyServersServerIdMotd<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+          TError,
+          Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>
+        >,
+        'initialData'
+      >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+export function useGetApiMyServersServerIdMotd<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+}
+
+export function useGetApiMyServersServerIdMotd<
+  TData = Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+  TError = ProblemDetails,
+>(
+  serverId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getApiMyServersServerIdMotd>>,
+        TError,
+        TData
+      >
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>
+} {
+  const queryOptions = getGetApiMyServersServerIdMotdQueryOptions(
+    serverId,
+    options,
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const putApiMyServersServerIdMotd = (
+  serverId: string,
+  updateMotdRequest: UpdateMotdRequest,
+  options?: SecondParameter<typeof customInstance>,
+  signal?: AbortSignal,
+) => {
+  return customInstance<ServerOperationAcceptedDto>(
+    {
+      url: `/api/my-servers/${serverId}/motd`,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateMotdRequest,
+      signal,
+    },
+    options,
+  )
+}
+
+export const getPutApiMyServersServerIdMotdMutationKey = () =>
+  ['putApiMyServersServerIdMotd'] as const
+
+export const getPutApiMyServersServerIdMotdMutationOptions = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putApiMyServersServerIdMotd>>,
+    TError,
+    PutApiMyServersServerIdMotdMutationVariables,
+    TContext
+  >
+  request?: SecondParameter<typeof customInstance>
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putApiMyServersServerIdMotd>>,
+  TError,
+  PutApiMyServersServerIdMotdMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutApiMyServersServerIdMotdMutationKey()
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putApiMyServersServerIdMotd>>,
+    PutApiMyServersServerIdMotdMutationVariables
+  > = (props) => {
+    const { serverId, data } = props ?? {}
+
+    return putApiMyServersServerIdMotd(serverId, data, requestOptions)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PutApiMyServersServerIdMotdMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putApiMyServersServerIdMotd>>
+>
+export type PutApiMyServersServerIdMotdMutationBody = UpdateMotdRequest
+export type PutApiMyServersServerIdMotdMutationError = ProblemDetails
+export type PutApiMyServersServerIdMotdMutationVariables = {
+  serverId: string
+  data: UpdateMotdRequest
+}
+
+export const usePutApiMyServersServerIdMotd = <
+  TError = ProblemDetails,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putApiMyServersServerIdMotd>>,
+      TError,
+      PutApiMyServersServerIdMotdMutationVariables,
+      TContext
+    >
+    request?: SecondParameter<typeof customInstance>
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putApiMyServersServerIdMotd>>,
+  TError,
+  PutApiMyServersServerIdMotdMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPutApiMyServersServerIdMotdMutationOptions(options),
     queryClient,
   )
 }

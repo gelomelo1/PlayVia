@@ -100,9 +100,37 @@ public abstract class UnsupportedDeploymentStrategy : IDeploymentStrategy
         CancellationToken cancellationToken) =>
         throw Unsupported();
 
+    public Task StartMaintenanceAsync(ServerRuntimeReference server, CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task StopMaintenanceAsync(ServerRuntimeReference server, CancellationToken cancellationToken) =>
+        throw Unsupported();
+
     public Task<ServerShell> OpenShellAsync(
         ServerRuntimeReference server,
         IReadOnlyList<string> shell,
+        string? user,
+        TerminalSize size,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<ServerStorage> GetStorageAsync(ServerRuntimeReference server, CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<ContainerCommandResult> RunFileCommandAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        Stream? input,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        throw Unsupported();
+
+    public Task<Stream> OpenFileStreamAsync(
+        ServerRuntimeReference server,
+        string service,
+        IReadOnlyList<string> arguments,
         string? user,
         CancellationToken cancellationToken) =>
         throw Unsupported();

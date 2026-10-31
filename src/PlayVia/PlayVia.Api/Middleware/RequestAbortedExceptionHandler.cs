@@ -3,23 +3,22 @@ using Microsoft.AspNetCore.Diagnostics;
 namespace PlayVia.Api.Middleware;
 
 // A client that disconnects or supersedes a request cancels its token; that is
-// not a server fault, so it must not surface as an unhandled 500.
+// not a server fault, so it must not surface as an unhandled 500. Controllers
+// derived from OwnerControllerBase answer these themselves; this handler
+// covers any other path.
 internal sealed class RequestAbortedExceptionHandler : IExceptionHandler
 {
-    private const int ClientClosedRequest = 499;
-
     public ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
         CancellationToken cancellationToken)
     {
-        if (exception is not OperationCanceledException ||
-            !httpContext.RequestAborted.IsCancellationRequested)
+        if (!ServerRequestProblems.IsAbortedRequest(exception, httpContext))
         {
             return ValueTask.FromResult(false);
         }
 
-        httpContext.Response.StatusCode = ClientClosedRequest;
+        httpContext.Response.StatusCode = ServerRequestProblems.ClientClosedRequest;
         return ValueTask.FromResult(true);
     }
 }

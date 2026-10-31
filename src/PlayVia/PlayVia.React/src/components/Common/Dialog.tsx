@@ -7,6 +7,8 @@ interface DialogProps {
   actions: ReactNode
   onClose: () => void
   tone?: 'default' | 'danger'
+  /** Wide dialogs hold editors. */
+  size?: 'default' | 'wide'
 }
 
 /** Accessible modal built on the native dialog element (focus trap, Esc). */
@@ -17,6 +19,7 @@ export function Dialog({
   actions,
   onClose,
   tone = 'default',
+  size = 'default',
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -43,7 +46,7 @@ export function Dialog({
         event.preventDefault()
         onClose()
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/70"
+      className={`m-auto w-[calc(100%-2rem)] ${size === 'wide' ? 'max-w-4xl' : 'max-w-lg'} rounded-xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/70`}
     >
       <div className="p-5">
         <h2

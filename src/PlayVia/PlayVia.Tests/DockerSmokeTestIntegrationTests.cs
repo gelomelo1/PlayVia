@@ -11,7 +11,7 @@ namespace PlayVia.Tests;
 
 // Runs only when a Docker daemon with Compose is reachable (and the busybox
 // image can be pulled). Set PLAYVIA_SKIP_DOCKER_TESTS=1 to skip explicitly.
-public sealed class DockerFactAttribute : FactAttribute
+public class DockerFactAttribute : FactAttribute
 {
     private static readonly Lazy<string?> UnavailableReason = new(CheckDocker);
 

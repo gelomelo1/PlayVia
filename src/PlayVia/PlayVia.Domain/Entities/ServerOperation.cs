@@ -38,6 +38,10 @@ public sealed class ServerOperation : Entity
     // countdown; the executor acknowledges it before anything irreversible.
     public DateTimeOffset? CancellationRequestedAt { get; set; }
 
+    // When a warned (scheduled) shutdown executes; set when the in-game
+    // warning starts, so the owner sees the remaining time.
+    public DateTimeOffset? ScheduledFor { get; set; }
+
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
 

@@ -65,6 +65,12 @@ public interface IServerOperationProgressReporter
         string? resultJson,
         CancellationToken cancellationToken);
 
+    // When a warned shutdown will execute; null clears it.
+    Task ReportScheduleAsync(
+        Guid operationId,
+        DateTimeOffset? scheduledFor,
+        CancellationToken cancellationToken);
+
     Task ReportFailedAsync(
         Guid operationId,
         ServerOperationFailure failure,

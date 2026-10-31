@@ -395,35 +395,254 @@ public sealed class ServerOperationsTests
         Assert.Empty(vanilla.Runtime.Commands);
     }
 
-    [Fact]
-    public async Task WorldsAreStagedAndSwitchedWhileThePreviousWorldIsKept()
+    private const string ServerProperties =
+        "#Minecraft server properties\n#Thu Oct 29 21:46:17 UTC 2026\nenable-rcon=true\nlevel-name=world\n" +
+        "motd=A Vanilla Minecraft Server powered by Docker\nrcon.password=b9e688c592749f52522da3b0\n";
+
+    private static async Task<Minecraft> WorldServerAsync(string extraEnvironment = "")
     {
-        await using var server = await CreateAsync();
+        var server = await CreateAsync(extraEnvironment: extraEnvironment);
         server.Runtime.Files.Add("/data/world/level.dat");
         server.Runtime.Directories.Add("/data/world");
+        await File.WriteAllTextAsync(Path.Combine(server.Storage, "server.properties"), ServerProperties);
+        return server;
+    }
 
-        using var archive = ZipBuilder.Create(("castle/level.dat", "castle"), ("castle/region/r.0.0.mca", "region"));
-        Assert.Equal("world_exists", (await RejectedAsync(() => server.ContentAsync(service =>
-            service.UploadWorldAsync(Owner, server.ServerId, "world", archive, default)))).ErrorCode);
-        var upload = await server.ContentAsync(service => service.UploadWorldAsync(Owner, server.ServerId, "castle", archive, default));
-        Assert.Equal(ServerOperationStatus.Succeeded, (await ExecuteAsync(server, upload.Operation)).Status);
+    private static Task<ServerOperationAcceptedDto> StageAsync(Minecraft server, string name)
+    {
+        var archive = ZipBuilder.Create(($"{name}/level.dat", name), ($"{name}/region/r.0.0.mca", "region"));
+        return server.ContentAsync(async service =>
+            (await service.UploadWorldAsync(Owner, server.ServerId, name, archive, default)).Operation);
+    }
+
+    private static Task<ServerOperationAcceptedDto> ActivateAsync(Minecraft server, string name, string? keepAs = null) =>
+        server.ContentAsync(service => service.ActivateWorldAsync(
+            Owner, server.ServerId, new WorldActivationRequest(name, true, WithBackup, PreviousWorldName: keepAs), default));
+
+    private static Task<ServerWorldsDto> WorldsAsync(Minecraft server) =>
+        server.ContentAsync(service => service.GetWorldsAsync(Owner, server.ServerId, default));
+
+    private static string LevelName(Minecraft server) =>
+        Application.Services.PropertiesFile.Read(File.ReadAllText(Path.Combine(server.Storage, "server.properties")), "level-name")!;
+
+    [Fact]
+    public async Task UploadedWorldsKeepTheirNamesWhenActivatedRestartedAndRecreated()
+    {
+        await using var server = await WorldServerAsync();
+        Assert.Equal(ServerOperationStatus.Succeeded, (await ExecuteAsync(server, await StageAsync(server, "castle"))).Status);
         Assert.Contains("/data/playvia_worlds/castle/region/r.0.0.mca", server.Runtime.Files);
+        var staged = await WorldsAsync(server);
+        Assert.True(staged.KeepsWorldNames);
+        Assert.Equal("world", staged.ActiveWorld);
+        Assert.Equal([("world", true), ("castle", false)], staged.Worlds.Select(world => (world.Name, world.IsActive)));
 
-        var worlds = await server.ContentAsync(service => service.GetWorldsAsync(Owner, server.ServerId, default));
-        Assert.Equal([("world", true), ("castle", false)], worlds.Worlds.Select(world => (world.Name, world.IsActive)));
+        // The world moves into the data folder under its own name and only level-name changes.
+        var switched = await ExecuteAsync(server, await ActivateAsync(server, "castle", keepAs: "overworld-2025"));
+        Assert.Equal(ServerOperationStatus.Succeeded, switched.Status);
+        Assert.Contains("/data/castle/region/r.0.0.mca", server.Runtime.Files);
+        Assert.Contains("/data/playvia_worlds/overworld-2025/level.dat", server.Runtime.Files);
+        Assert.DoesNotContain(server.Runtime.Directories, directory => directory == "/data/world");
+        Assert.Equal(ServerProperties.Replace("level-name=world", "level-name=castle"),
+            await File.ReadAllTextAsync(Path.Combine(server.Storage, "server.properties")));
+        Assert.Empty(ServerOperationResult.Notes(switched.ResultJson));
+        Assert.Equal(ServerRuntimeState.Running, (await server.Host.InstanceAsync(server.ServerId)).RuntimeState);
 
-        Assert.Equal("world_replace_unconfirmed", (await RejectedAsync(() => server.ContentAsync(service => service.ActivateWorldAsync(
-            Owner, server.ServerId, new WorldActivationRequest("castle", false, WithBackup), default)))).ErrorCode);
+        // A restart and a recreated container keep the name.
+        await server.RunAsync(service => service.RequestShutdownAsync(
+            Owner, server.ServerId, ServerOperationType.Restart, new ServerShutdownRequest(), default));
+        var configuration = await server.ManageAsync(service => service.GetConfigurationAsync(Owner, server.ServerId, default));
+        var recreated = await ExecuteAsync(server, await server.ManageAsync(service => service.UpdateConfigurationAsync(
+            Owner, server.ServerId,
+            new UpdateServerConfigurationRequest(
+                new Dictionary<string, JsonElement> { ["max-players"] = JsonSerializer.SerializeToElement(12) },
+                configuration.Revision,
+                WithoutBackup),
+            default)));
+        Assert.Equal(ServerOperationStatus.Succeeded, recreated.Status);
+        var after = await WorldsAsync(server);
+        Assert.Equal("castle", after.ActiveWorld);
+        Assert.Equal(
+            [("castle", true), ("overworld-2025", false)],
+            after.Worlds.Select(world => (world.Name, world.IsActive)));
+        Assert.Equal("castle", LevelName(server));
 
-        var switched = await ExecuteAsync(server, await server.ContentAsync(service => service.ActivateWorldAsync(
-            Owner, server.ServerId, new WorldActivationRequest("castle", true, WithBackup), default)));
+        // Without a chosen name the replaced world keeps its own name.
+        Assert.Equal(ServerOperationStatus.Succeeded, (await ExecuteAsync(server, await ActivateAsync(server, "overworld-2025"))).Status);
+        Assert.Contains("/data/playvia_worlds/castle/level.dat", server.Runtime.Files);
+        Assert.Contains("/data/overworld-2025/level.dat", server.Runtime.Files);
+        Assert.Equal("overworld-2025", LevelName(server));
+    }
+
+    [Fact]
+    public async Task TheOperationAnUploadStartedCanBeFollowedUntilItFinishes()
+    {
+        await using var server = await WorldServerAsync();
+        var accepted = await StageAsync(server, "castle");
+
+        async Task<ServerOperationProgressDto?> ReadAsync(Guid owner)
+        {
+            await using var scope = server.Host.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IMyServersService>()
+                .GetOperationAsync(owner, server.ServerId, accepted.OperationId, default);
+        }
+
+        var pending = await ReadAsync(Owner);
+        Assert.Equal(ServerOperationStatus.Pending, pending!.Status);
+        Assert.Equal(ServerOperationType.ManageWorlds, pending.Type);
+        await ExecuteAsync(server, accepted);
+        var finished = await ReadAsync(Owner);
+        Assert.Equal(ServerOperationStatus.Succeeded, finished!.Status);
+        Assert.NotNull(finished.CompletedAt);
+        // Another user's request gets nothing, exactly like a missing operation.
+        Assert.Null(await ReadAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task CancellingAPendingUploadRemovesTheStoredUpload()
+    {
+        await using var server = await WorldServerAsync();
+        var accepted = await StageAsync(server, "castle");
+        var uploads = Path.Combine(server.Host.ServerDirectory, Infrastructure.Workspaces.LocalServerUploadStore.DirectoryName);
+        Assert.Single(Directory.GetDirectories(uploads));
+
+        await server.ManageAsync(async service =>
+        {
+            await service.CancelOperationAsync(Owner, server.ServerId, accepted.OperationId, default);
+            return true;
+        });
+
+        Assert.Equal(ServerOperationStatus.Cancelled, (await server.Host.OperationAsync(accepted.OperationId)).Status);
+        Assert.Empty(Directory.GetDirectories(uploads));
+    }
+
+    [Fact]
+    public async Task AWorldIsNotSwitchedWhenTheNameForTheReplacedWorldIsTaken()
+    {
+        await using var server = await WorldServerAsync();
+        await ExecuteAsync(server, await StageAsync(server, "castle"));
+        await ExecuteAsync(server, await StageAsync(server, "backup"));
+        server.Runtime.Calls.Clear();
+
+        var operation = await ExecuteAsync(server, await ActivateAsync(server, "castle", keepAs: "backup"));
+
+        Assert.Equal(ServerOperationStatus.Failed, operation.Status);
+        Assert.Equal("content_conflict", operation.ErrorCode);
+        Assert.Contains("already contains 'backup'", operation.ErrorMessage);
+        // Checked before anything was stopped or moved; nothing was overwritten.
+        Assert.DoesNotContain(server.Runtime.Calls, call => call.StartsWith("stop", StringComparison.Ordinal));
+        Assert.Contains("/data/world/level.dat", server.Runtime.Files);
+        Assert.Contains("/data/playvia_worlds/backup/level.dat", server.Runtime.Files);
+        Assert.Contains("/data/playvia_worlds/castle/level.dat", server.Runtime.Files);
+        Assert.Equal("world", LevelName(server));
+        Assert.Equal(ServerRuntimeState.Running, (await server.Host.InstanceAsync(server.ServerId)).RuntimeState);
+    }
+
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("a/b")]
+    [InlineData(".hidden")]
+    [InlineData("")]
+    public async Task UnsafeNamesForTheReplacedWorldAreRejected(string keepAs)
+    {
+        await using var server = await WorldServerAsync();
+        var rejected = await RejectedAsync(() => ActivateAsync(server, "castle", keepAs));
+        Assert.Equal("world_invalid_name", rejected.ErrorCode);
+        Assert.Equal("previousWorldName", Assert.Single(rejected.Issues).Property);
+        Assert.Equal("world_name_conflict", (await RejectedAsync(() => ActivateAsync(server, "castle", "castle"))).ErrorCode);
+    }
+
+    [Fact]
+    public async Task APackageThatFixesTheWorldFolderStoresTheActivatedWorldUnderThatName()
+    {
+        await using var server = await WorldServerAsync("LEVEL: \"world\"");
+        await ExecuteAsync(server, await StageAsync(server, "castle"));
+        Assert.False((await WorldsAsync(server)).KeepsWorldNames);
+        Assert.Equal("world_exists", (await RejectedAsync(() => StageAsync(server, "world"))).ErrorCode);
+
+        var switched = await ExecuteAsync(server, await ActivateAsync(server, "castle", keepAs: "original"));
 
         Assert.Equal(ServerOperationStatus.Succeeded, switched.Status);
         Assert.Contains("/data/world/region/r.0.0.mca", server.Runtime.Files);
-        var previous = Assert.Single(server.Runtime.Files, file => file.StartsWith("/data/playvia_worlds/world-replaced-", StringComparison.Ordinal));
-        Assert.EndsWith("/level.dat", previous);
-        Assert.Equal(2, server.Runtime.Files.Count(file => file.EndsWith("/level.dat", StringComparison.Ordinal)));
-        Assert.Equal(ServerRuntimeState.Running, (await server.Host.InstanceAsync(server.ServerId)).RuntimeState);
+        Assert.Contains("/data/playvia_worlds/original/level.dat", server.Runtime.Files);
+        Assert.Contains("'castle' is stored as 'world'", Assert.Single(ServerOperationResult.Notes(switched.ResultJson)));
+        // The image owns level-name here, so PlayVia leaves the file alone.
+        Assert.Equal(ServerProperties, await File.ReadAllTextAsync(Path.Combine(server.Storage, "server.properties")));
+    }
+
+    [Fact]
+    public async Task AFailedNameChangeRestoresBothWorldsAndTheConfiguration()
+    {
+        await using var server = await WorldServerAsync();
+        await ExecuteAsync(server, await StageAsync(server, "castle"));
+        server.Runtime.OnExec = arguments => arguments.Contains("write")
+            ? new ContainerCommandResult(1, "", false, "playvia-files: write_failed")
+            : null;
+
+        var operation = await ExecuteAsync(server, await ActivateAsync(server, "castle"));
+
+        Assert.Equal(ServerOperationStatus.Failed, operation.Status);
+        Assert.Equal("world_switch_failed", operation.ErrorCode);
+        Assert.Contains("previous world was restored", operation.ErrorMessage);
+        Assert.Contains("/data/world/level.dat", server.Runtime.Files);
+        Assert.Contains("/data/playvia_worlds/castle/level.dat", server.Runtime.Files);
+        Assert.DoesNotContain(server.Runtime.Files, file => file.StartsWith("/data/castle/", StringComparison.Ordinal));
+        Assert.Equal(ServerProperties, await File.ReadAllTextAsync(Path.Combine(server.Storage, "server.properties")));
+    }
+
+    [Fact]
+    public async Task AnUploadInterruptedWhileItIsStoredLeavesNothingBehind()
+    {
+        await using var server = await CreateAsync(configure: services =>
+            services.AddScoped<IServerUploadStore>(provider =>
+            {
+                var store = ActivatorUtilities.CreateInstance<Infrastructure.Workspaces.LocalServerUploadStore>(provider);
+                return new InterruptedUploadStore(store);
+            }));
+        var uploads = Path.Combine(server.Host.ServerDirectory, Infrastructure.Workspaces.LocalServerUploadStore.DirectoryName);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => StageAsync(server, "castle"));
+
+        Assert.True(!Directory.Exists(uploads) || Directory.GetFileSystemEntries(uploads).Length == 0);
+        await using var scope = server.Host.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<PlayViaDbContext>().ServerOperations.AnyAsync(
+            operation => operation.ServerInstanceId == server.ServerId && operation.Type == ServerOperationType.ManageWorlds));
+    }
+
+    // Writes the first file, then behaves like a request the client abandoned.
+    private sealed class InterruptedUploadStore(IServerUploadStore inner) : IServerUploadStore
+    {
+        public async Task<IWorkspaceDirectory> CreateAsync(Guid uploadId, CancellationToken cancellationToken) =>
+            new Interrupted(await inner.CreateAsync(uploadId, cancellationToken));
+
+        public Task<IWorkspaceDirectory?> OpenAsync(Guid uploadId, CancellationToken cancellationToken) =>
+            inner.OpenAsync(uploadId, cancellationToken);
+
+        public Task DeleteAsync(Guid uploadId, CancellationToken cancellationToken) =>
+            inner.DeleteAsync(uploadId, cancellationToken);
+
+        private sealed class Interrupted(IWorkspaceDirectory directory) : IWorkspaceDirectory
+        {
+            private int files;
+
+            public Guid OperationId => directory.OperationId;
+
+            public Task<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken) =>
+                directory.OpenReadAsync(relativePath, cancellationToken);
+
+            public async Task<Stream> CreateAsync(string relativePath, CancellationToken cancellationToken)
+            {
+                var stream = await directory.CreateAsync(relativePath, cancellationToken);
+                if (++files > 1)
+                {
+                    await stream.DisposeAsync();
+                    throw new OperationCanceledException();
+                }
+
+                return stream;
+            }
+
+            public ValueTask DisposeAsync() => directory.DisposeAsync();
+        }
     }
 
     [Fact]

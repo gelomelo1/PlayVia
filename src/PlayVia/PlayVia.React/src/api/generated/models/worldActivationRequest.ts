@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { BackupDecision } from './backupDecision'
+import type { ServerRestartOptions } from './serverRestartOptions'
 
 export interface WorldActivationRequest {
   name: string
@@ -12,4 +13,7 @@ export interface WorldActivationRequest {
   backup: BackupDecision
   /** @nullable */
   idempotencyKey?: string | null
+  restart?: null | ServerRestartOptions
+  /** @nullable */
+  previousWorldName?: string | null
 }

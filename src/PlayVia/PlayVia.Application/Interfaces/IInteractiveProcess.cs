@@ -25,3 +25,24 @@ public interface IInteractiveProcess : IAsyncDisposable
     // Completes with the exit code once the process has exited.
     Task<int> Exited { get; }
 }
+
+// The size of a pseudo-terminal in character cells.
+public readonly record struct TerminalSize(int Columns, int Rows)
+{
+    public const int MaxColumns = 500;
+    public const int MaxRows = 200;
+
+    public static readonly TerminalSize Default = new(80, 24);
+
+    public bool IsValid => Columns is >= 2 and <= MaxColumns && Rows is >= 1 and <= MaxRows;
+}
+
+// An interactive process attached to a pseudo-terminal (PTY) inside a
+// container. Output is the raw terminal stream, including control sequences
+// and standard error (the terminal merges both). Disposing it ends the process
+// and every process started from it.
+public interface ITerminalProcess : IInteractiveProcess
+{
+    // Changes the window size; the terminal sends SIGWINCH to the foreground program.
+    Task ResizeAsync(TerminalSize size, CancellationToken cancellationToken);
+}

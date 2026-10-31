@@ -72,14 +72,21 @@ public sealed class ServerCapabilityEvaluator(
     // A capability of the hosting runtime itself, independent of the game:
     // available when the hosting mode gives PlayVia runtime access and the
     // server has runtime resources (and runs, when that is required).
-    public RuntimeCapabilityDto EvaluateRuntime(ServerManagementContext context, bool requiresRunning) =>
-        RuntimeProblem(context, requiresRunning, "Start the server to use this.") is { } problem
+    // With allowMaintenance, a server in maintenance mode counts as running
+    // (its container runs, without the game).
+    public RuntimeCapabilityDto EvaluateRuntime(
+        ServerManagementContext context, bool requiresRunning, bool allowMaintenance = false) =>
+        RuntimeProblem(
+                context,
+                requiresRunning && !(allowMaintenance && context.Card.MaintenanceSince is not null),
+                allowMaintenance ? "Start the server, or maintenance mode, to use this." : "Start the server to use this.") is
+            { } problem
             ? new RuntimeCapabilityDto(FeatureAvailability.Unavailable, problem)
             : new RuntimeCapabilityDto(FeatureAvailability.Available, null);
 
-    public void RequireRuntime(ServerManagementContext context, bool requiresRunning, string what)
+    public void RequireRuntime(ServerManagementContext context, bool requiresRunning, string what, bool allowMaintenance = false)
     {
-        var capability = EvaluateRuntime(context, requiresRunning);
+        var capability = EvaluateRuntime(context, requiresRunning, allowMaintenance);
         if (capability.Availability != FeatureAvailability.Available)
         {
             throw new ServerRequestException(
@@ -120,7 +127,8 @@ public sealed class ServerCapabilityEvaluator(
             availability,
             reason,
             feature.Unit,
-            requiresRunning);
+            requiresRunning,
+            feature.Requirements);
     }
 
     private (FeatureAvailability, string?) Decide(

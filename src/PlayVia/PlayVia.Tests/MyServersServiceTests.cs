@@ -63,7 +63,8 @@ public sealed class MyServersServiceTests
         Assert.Equal(ServerLifecycleStatus.Stopped, stoppedCard.Status);
         Assert.Null(stoppedCard.UptimeSeconds);
         Assert.Equal(MonitoringAvailability.NotRunning, stoppedCard.Monitoring.Game.Availability);
-        Assert.Equal(new ServerActionsDto(true, false, true, false), stoppedCard.Actions);
+        // A stopped server can also be repaired in maintenance mode.
+        Assert.Equal(new ServerActionsDto(true, false, true, false, CanStartMaintenance: true), stoppedCard.Actions);
 
         var creatingCard = overview.Servers.Single(card => card.Id == creating.ServerId);
         Assert.Equal(ServerLifecycleStatus.Creating, creatingCard.Status);

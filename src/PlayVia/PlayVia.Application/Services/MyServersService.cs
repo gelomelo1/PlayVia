@@ -37,6 +37,15 @@ public sealed class MyServersService(
         return entry is null ? null : (await ToCardsAsync([entry], cancellationToken)).Single();
     }
 
+    public async Task<ServerOperationProgressDto?> GetOperationAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        Guid operationId,
+        CancellationToken cancellationToken) =>
+        await repository.GetOperationAsync(ownerUserId, serverId, operationId, cancellationToken) is { } operation
+            ? MyServersMappings.ToProgress(operation)
+            : null;
+
     private async Task<IReadOnlyList<ServerCardDto>> ToCardsAsync(
         IReadOnlyList<ServerCardEntry> entries,
         CancellationToken cancellationToken)

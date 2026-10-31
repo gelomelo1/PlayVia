@@ -33,7 +33,7 @@ public static class MyServersMappings
                 ServerOperationType.Stop => ServerLifecycleStatus.Stopping,
                 ServerOperationType.Delete => ServerLifecycleStatus.Deleting,
                 ServerOperationType.UpdateConfiguration or ServerOperationType.ManageMods or
-                    ServerOperationType.ManageWorlds => ServerLifecycleStatus.Updating,
+                    ServerOperationType.ManageWorlds or ServerOperationType.UpdateMotd => ServerLifecycleStatus.Updating,
                 _ => ServerLifecycleStatus.Unknown
             };
         }
@@ -62,14 +62,17 @@ public static class MyServersMappings
             DesiredState = entry.DesiredState,
             RuntimeState = entry.RuntimeState,
             RuntimeId = entry.RuntimeId,
-            DeletedAt = entry.DeletedAt
+            DeletedAt = entry.DeletedAt,
+            MaintenanceSince = entry.MaintenanceSince
         };
 
         return new ServerActionsDto(
             ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Start, active) is null,
             ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Stop, active) is null,
             ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Delete, active) is null,
-            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Restart, active) is null);
+            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.Restart, active) is null,
+            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.StartMaintenance, active) is null,
+            ServerLifecyclePolicy.GetRejection(instance, ServerOperationType.StopMaintenance, active) is null);
     }
 
     public static ServerOperationProgressDto ToProgress(ServerOperationEntry operation) =>
@@ -90,7 +93,9 @@ public static class MyServersMappings
             operation.CreatedAt,
             operation.StartedAt,
             operation.UpdatedAt ?? operation.CreatedAt,
-            operation.CompletedAt);
+            operation.CompletedAt,
+            operation.Status is ServerOperationStatus.Pending or ServerOperationStatus.Running ? operation.ScheduledFor : null,
+            ServerOperationResult.Notes(operation.ResultJson));
 
     public static ServerCardDto ToCard(
         ServerCardEntry entry,
@@ -118,7 +123,12 @@ public static class MyServersMappings
             latest is { Status: ServerOperationStatus.Failed or ServerOperationStatus.Cancelled } ? ToProgress(latest) : null,
             Actions(entry),
             ToMonitoring(monitoring),
-            entry.CreatedAt);
+            entry.CreatedAt,
+            latest is { Status: ServerOperationStatus.Succeeded } &&
+            ServerOperationResult.Notes(latest.ResultJson).Count > 0
+                ? ToProgress(latest)
+                : null,
+            entry.MaintenanceSince);
     }
 
     public static ServerGameDto ToGame(Guid gameId, ExternalGameMetadata? game) =>

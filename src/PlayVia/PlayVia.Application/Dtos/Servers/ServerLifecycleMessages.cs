@@ -16,6 +16,9 @@ public static class ServerLifecycleMessages
         "server_already_created" => "The server was already created.",
         "server_changed" => "The server changed while the request was processed. Refresh and try again.",
         "idempotency_key_conflict" => "This request key was already used for a different operation.",
+        "maintenance_active" => "The server is already in maintenance mode.",
+        "maintenance_not_active" => "The server is not in maintenance mode.",
+        "server_not_stopped" => "Stop the server before starting maintenance mode: maintenance runs the container without the game.",
         _ => "This operation is not supported."
     };
 
@@ -30,6 +33,9 @@ public static class ServerLifecycleMessages
         Domain.Enums.ServerOperationType.UpdateConfiguration => "The configuration change was accepted.",
         Domain.Enums.ServerOperationType.ManageMods => "The mod change was accepted.",
         Domain.Enums.ServerOperationType.ManageWorlds => "The world change was accepted.",
+        Domain.Enums.ServerOperationType.UpdateMotd => "The MOTD change was accepted.",
+        Domain.Enums.ServerOperationType.StartMaintenance => "Maintenance mode is starting.",
+        Domain.Enums.ServerOperationType.StopMaintenance => "Maintenance mode is ending.",
         _ => "The operation was accepted."
     };
 }

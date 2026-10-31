@@ -27,8 +27,30 @@ namespace PlayVia.Infrastructure.Containers;
 public sealed partial class DockerComposeRuntime(
     IOptions<ContainerRuntimeOptions> runtimeOptions,
     IProcessRunner processRunner,
+    DockerEngineClient engine,
     ILogger<DockerComposeRuntime> logger) : IContainerRuntime
 {
+    // Marks every process of one terminal session (inherited by its children)
+    // so the session's processes can be found and ended inside the container.
+    public const string TerminalSessionVariable = "PLAYVIA_TERMINAL_SESSION";
+
+    // Ends the processes of one terminal session: hang-up first, then kill.
+    // Fixed script; the session marker is a positional argument, never code.
+    internal const string KillTerminalSessionScript =
+        """
+        for signal in HUP KILL; do
+          for p in /proc/[0-9]*; do
+            pid=${p#/proc/}
+            [ "$pid" = "$$" ] && continue
+            if tr '\000' '\n' < "$p/environ" 2>/dev/null | grep -qxF "PLAYVIA_TERMINAL_SESSION=$1"; then
+              kill -s "$signal" "$pid" 2>/dev/null
+            fi
+          done
+          [ "$signal" = HUP ] && sleep 1
+        done
+        exit 0
+        """;
+
     private const string HardenedFileName = "compose.hardened.json";
     private const string EmptyEnvFileName = "empty.env";
     private const int MaxComposeFileBytes = 1024 * 1024;
@@ -275,7 +297,8 @@ public sealed partial class DockerComposeRuntime(
 
                 if (verdict.FailureMessage is not null)
                 {
-                    throw new ContainerRuntimeException(ContainerFailureKind.NotReady, verdict.FailureMessage);
+                    throw new ContainerRuntimeException(
+                        verdict.Exited ? ContainerFailureKind.Exited : ContainerFailureKind.NotReady, verdict.FailureMessage);
                 }
 
                 await Task.Delay(Options.ProbeInterval, linked.Token);
@@ -435,12 +458,16 @@ public sealed partial class DockerComposeRuntime(
             ["logs", "--follow", "--no-color", "--no-log-prefix", "--tail", Math.Clamp(tail, 0, MaxLogLines).ToString(CultureInfo.InvariantCulture), service]));
     }
 
-    public Task<IInteractiveProcess> StartExecSessionAsync(
+    // Docker exec through the Engine API, because a pseudo-terminal (and
+    // resizing it) is not available through the CLI without a host terminal.
+    public async Task<ITerminalProcess> StartTerminalAsync(
         ContainerDeployment deployment,
         string service,
         IReadOnlyList<string> arguments,
         string? user,
-        CancellationToken cancellationToken)
+        TerminalSize size,
+        CancellationToken cancellationToken,
+        bool maintenance = false)
     {
         var context = GetContext(deployment);
         RequireService(service);
@@ -449,18 +476,234 @@ public sealed partial class DockerComposeRuntime(
             throw new ArgumentException("A command is required.", nameof(arguments));
         }
 
+        RequireUser(user);
+        if (!size.IsValid)
+        {
+            throw new ArgumentException("The terminal size is invalid.", nameof(size));
+        }
+
+        var container = maintenance
+            ? MaintenanceName(context)
+            : await FindContainerAsync(context, service, cancellationToken);
+        var marker = Guid.NewGuid().ToString("N");
+        var execId = await engine.CreateExecAsync(
+            container,
+            new DockerExecSpec(arguments, user, ["TERM=xterm-256color", $"{TerminalSessionVariable}={marker}"], Tty: true),
+            cancellationToken);
+        var connection = await engine.StartAttachedAsync(execId, size, cancellationToken);
+        try
+        {
+            // Older daemons ignore the start request's console size.
+            await engine.ResizeAsync(execId, size, cancellationToken);
+        }
+        catch (ContainerRuntimeException exception)
+        {
+            logger.LogDebug(exception, "The initial size of terminal exec {ExecId} could not be set.", execId);
+        }
+
+        return new DockerTerminalProcess(
+            engine,
+            execId,
+            connection,
+            () => KillTerminalSessionAsync(container, marker, user),
+            logger);
+    }
+
+    // Runs as the session's user, so it can only signal that user's processes.
+    private async Task KillTerminalSessionAsync(string container, string marker, string? user)
+    {
+        using var timeout = new CancellationTokenSource(CleanupCommandTimeout);
+        try
+        {
+            var execId = await engine.CreateExecAsync(
+                container,
+                new DockerExecSpec(["/bin/sh", "-c", KillTerminalSessionScript, "playvia-terminal-cleanup", marker], user, [], Tty: false),
+                timeout.Token);
+            await engine.StartDetachedAsync(execId, timeout.Token);
+            while ((await engine.InspectAsync(execId, timeout.Token)).Running)
+            {
+                await Task.Delay(200, timeout.Token);
+            }
+        }
+        catch (ContainerRuntimeException)
+        {
+            // A stopped container has no processes left.
+            if (await IsRunningAsync(container))
+            {
+                throw;
+            }
+        }
+    }
+
+    private async Task<bool> IsRunningAsync(string container)
+    {
+        try
+        {
+            var result = await processRunner.RunAsync(
+                new ProcessCommand(
+                    Options.DockerExecutable,
+                    ["inspect", "--type", "container", "--format", "{{.State.Running}}", container],
+                    null,
+                    new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin" },
+                    CleanupCommandTimeout),
+                CancellationToken.None);
+            return result.ExitCode != 0 || result.StandardOutput.Trim() == "true";
+        }
+        catch (Win32Exception)
+        {
+            return true;
+        }
+    }
+
+    public async Task<IReadOnlyList<ContainerVolumeMount>> ListVolumeMountsAsync(
+        ContainerDeployment deployment,
+        string service,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        var container = await FindContainerAsync(context, service, cancellationToken);
+        var volumes = (await ListVolumesAsync(deployment, cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var result = await RunDockerAsync(
+            context,
+            ["inspect", "--type", "container", "--format", "{{json .Mounts}}", container],
+            Options.CommandTimeout,
+            cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable, "The server's storage could not be inspected.");
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            // Only this deployment's named volumes: never bind mounts, tmpfs or foreign volumes.
+            return document.RootElement.EnumerateArray()
+                .Where(mount => GetString(mount, "Type") == "volume" && volumes.Contains(GetString(mount, "Name")))
+                .Select(mount => new ContainerVolumeMount(GetString(mount, "Name"), GetString(mount, "Destination")))
+                .Where(mount => ContainerPathPattern().IsMatch(mount.Path))
+                .OrderBy(mount => mount.Path, StringComparer.Ordinal)
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "The server's storage could not be inspected.",
+                innerException: exception);
+        }
+    }
+
+    public async Task<ContainerCommandResult> RunAsUserAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running,
+        Stream? input,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var (command, utility) = UserCommand(context, service, arguments, user, running);
+        try
+        {
+            var result = await RunDockerAsync(
+                context, ComposeArguments(context, command), timeout, cancellationToken, input);
+            if (result.TimedOut && utility is not null)
+            {
+                await RemoveContainerQuietlyAsync(context, utility);
+            }
+
+            if (result.ExitCode != 0 && !result.TimedOut)
+            {
+                logger.LogInformation(
+                    "File command in {Project}/{Service} exited with {ExitCode}: {Error}",
+                    context.ProjectName,
+                    service,
+                    result.ExitCode,
+                    Summarize(result.StandardError, context));
+            }
+
+            return new ContainerCommandResult(result.ExitCode, result.StandardOutput, result.TimedOut, Tail(result.StandardError));
+        }
+        catch (OperationCanceledException) when (utility is not null)
+        {
+            await RemoveContainerQuietlyAsync(context, utility);
+            throw;
+        }
+    }
+
+    public Task<Stream> OpenOutputStreamAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running,
+        CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var (command, utility) = UserCommand(context, service, arguments, user, running);
+        try
+        {
+            var stream = processRunner.StartReading(new ProcessCommand(
+                Options.DockerExecutable,
+                ComposeArguments(context, command),
+                context.ControlDirectory,
+                BuildEnvironment(context),
+                Timeout.InfiniteTimeSpan));
+            return Task.FromResult<Stream>(utility is null
+                ? stream
+                : new CleanupStream(stream, () => RemoveContainerQuietlyAsync(context, utility)));
+        }
+        catch (Win32Exception exception)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.RuntimeUnavailable,
+                "Docker or Docker Compose is not available in this environment.",
+                innerException: exception);
+        }
+    }
+
+    // exec in the running container, or a named temporary container of the
+    // service (so it can be removed if its CLI is killed).
+    private static (List<string> Command, string? Utility) UserCommand(
+        DeploymentContext context,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running)
+    {
+        RequireService(service);
+        RequireUser(user);
+        if (arguments.Count == 0)
+        {
+            throw new ArgumentException("A command is required.", nameof(arguments));
+        }
+
+        List<string> userOption = user is null ? [] : ["--user", user];
+        if (running)
+        {
+            return (["exec", "-T", .. userOption, service, .. arguments], null);
+        }
+
+        var name = $"{context.ProjectName}-utility-{Guid.NewGuid().ToString("N")[..12]}";
+        return (
+            ["run", "--rm", "--no-deps", "-T", "--pull", "never", "--name", name, .. userOption,
+             "--entrypoint", arguments[0], service, .. arguments.Skip(1)],
+            name);
+    }
+
+    private static void RequireUser(string? user)
+    {
         if (user is not null && !UserPattern().IsMatch(user))
         {
             throw new ArgumentException("The user is invalid.", nameof(user));
         }
-
-        // -T: no pseudo-terminal; the browser terminal sends lines and the
-        // process reads them from standard input.
-        List<string> command = user is null
-            ? ["exec", "-T", service, .. arguments]
-            : ["exec", "-T", "--user", user, service, .. arguments];
-        return Task.FromResult(StartCompose(context, command));
     }
+
+    private static string Tail(string text) => text.Length <= 4096 ? text : text[^4096..];
 
     public async Task CopyToServiceAsync(
         ContainerDeployment deployment,
@@ -531,7 +774,66 @@ public sealed partial class DockerComposeRuntime(
                 Summarize(result.StandardError, context));
         }
 
-        return new ContainerCommandResult(result.ExitCode, result.StandardOutput, result.TimedOut);
+        return new ContainerCommandResult(result.ExitCode, result.StandardOutput, result.TimedOut, Tail(result.StandardError));
+    }
+
+    private static string MaintenanceName(DeploymentContext context) => $"{context.ProjectName}-maintenance";
+
+    public async Task StartMaintenanceAsync(ContainerDeployment deployment, string service, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        RequireService(service);
+        var name = MaintenanceName(context);
+        if (await IsContainerRunningAsync(context, name, cancellationToken))
+        {
+            return;
+        }
+
+        // A stopped leftover would block the name.
+        await RemoveContainerQuietlyAsync(context, name);
+        // tail -f /dev/null idles without the image's entrypoint; without
+        // --service-ports nothing is published.
+        var result = await RunCommandAsync(
+            deployment,
+            service,
+            ["-f", "/dev/null"],
+            Options.CommandTimeout,
+            ["run", "--detach", "--no-deps", "--pull", "never", "--name", name, "--entrypoint", "tail", service],
+            cancellationToken);
+        if (result.ExitCode != 0 || result.TimedOut || !await IsContainerRunningAsync(context, name, cancellationToken))
+        {
+            await RemoveContainerQuietlyAsync(context, name);
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.StartFailed,
+                "The maintenance container could not be started. Its image must provide 'tail'.");
+        }
+    }
+
+    public async Task StopMaintenanceAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        var name = MaintenanceName(context);
+        var result = await RunDockerAsync(context, ["rm", "--force", name], Options.CommandTimeout, cancellationToken);
+        if ((result.ExitCode != 0 && !result.StandardError.Contains("No such container", StringComparison.Ordinal)) ||
+            result.TimedOut)
+        {
+            throw new ContainerRuntimeException(
+                ContainerFailureKind.CleanupFailed,
+                "The maintenance container could not be removed.");
+        }
+    }
+
+    public Task<bool> IsMaintenanceRunningAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        var context = GetContext(deployment);
+        return IsContainerRunningAsync(context, MaintenanceName(context), cancellationToken);
+    }
+
+    private async Task<bool> IsContainerRunningAsync(DeploymentContext context, string name, CancellationToken cancellationToken)
+    {
+        var result = await RunDockerAsync(
+            context, ["inspect", "--format", "{{.State.Running}}", name], Options.CommandTimeout, cancellationToken);
+        return result.ExitCode == 0 && !result.TimedOut && result.StandardOutput.Trim() == "true";
     }
 
     private async Task<string> FindContainerAsync(
@@ -539,7 +841,17 @@ public sealed partial class DockerComposeRuntime(
         string service,
         CancellationToken cancellationToken)
     {
-        var ids = await ComposeAsync(context, ["ps", "--all", "--quiet", service], Options.CommandTimeout, cancellationToken);
+        // The service's own container, never a one-off container of it.
+        var ids = await RunDockerAsync(
+            context,
+            [
+                "ps", "--all", "--quiet",
+                "--filter", $"label=com.docker.compose.project={context.ProjectName}",
+                "--filter", $"label=com.docker.compose.service={service}",
+                "--filter", "label=com.docker.compose.oneoff=False"
+            ],
+            Options.CommandTimeout,
+            cancellationToken);
         return ids.ExitCode == 0 && !ids.TimedOut &&
                ids.StandardOutput
                    .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -592,6 +904,8 @@ public sealed partial class DockerComposeRuntime(
     public async Task RemoveAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
     {
         var context = GetContext(deployment);
+        // A maintenance container would keep the volumes in use.
+        await RemoveContainerQuietlyAsync(context, MaintenanceName(context));
         var result = await ComposeAsync(
             context,
             ["down", "--volumes", "--remove-orphans", "--timeout", Options.StopGracePeriodSeconds.ToString()],
@@ -770,7 +1084,9 @@ public sealed partial class DockerComposeRuntime(
 
         if (service.State is "exited" or "dead")
         {
-            return ReadinessVerdict.Fail($"The service '{probe.Service}' stopped unexpectedly.");
+            return ReadinessVerdict.Stopped(service.ExitCode is { } code
+                ? $"The service '{probe.Service}' stopped while starting (exit code {code})."
+                : $"The service '{probe.Service}' stopped while starting.");
         }
 
         switch (probe.Kind)
@@ -848,6 +1164,10 @@ public sealed partial class DockerComposeRuntime(
         }
     }
 
+    private static bool IsOneOff(JsonElement element) =>
+        element.TryGetProperty("Labels", out var labels) && labels.ValueKind == JsonValueKind.String &&
+        labels.GetString()!.Split(',').Contains("com.docker.compose.oneoff=True", StringComparer.Ordinal);
+
     private static List<ContainerServiceStatus> ParseStatus(string output)
     {
         var elements = new List<JsonElement>();
@@ -871,7 +1191,10 @@ public sealed partial class DockerComposeRuntime(
             }
         }
 
-        return elements.Select(element =>
+        // One-off containers (`compose run`: utility and maintenance
+        // containers) are listed under their service's name, but they are not
+        // the service's own container.
+        return elements.Where(element => !IsOneOff(element)).Select(element =>
         {
             var ports = new Dictionary<int, int>();
             if (element.TryGetProperty("Publishers", out var publishers) &&
@@ -902,7 +1225,11 @@ public sealed partial class DockerComposeRuntime(
                 GetString(element, "Service"),
                 GetString(element, "State"),
                 health,
-                ports);
+                ports,
+                GetString(element, "State") == "exited" &&
+                element.TryGetProperty("ExitCode", out var exitCode) && exitCode.TryGetInt32(out var code)
+                    ? code
+                    : null);
         }).ToList();
     }
 
@@ -1054,7 +1381,8 @@ public sealed partial class DockerComposeRuntime(
         DeploymentContext context,
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Stream? input = null)
     {
         try
         {
@@ -1064,7 +1392,8 @@ public sealed partial class DockerComposeRuntime(
                     arguments,
                     context.ControlDirectory,
                     BuildEnvironment(context),
-                    timeout),
+                    timeout,
+                    Input: input),
                 cancellationToken);
         }
         catch (Win32Exception exception)
@@ -1187,10 +1516,61 @@ public sealed partial class DockerComposeRuntime(
         string ControlDirectory,
         string DockerConfigDirectory);
 
-    private readonly record struct ReadinessVerdict(bool Ready, string? FailureMessage)
+    private readonly record struct ReadinessVerdict(bool Ready, string? FailureMessage, bool Exited = false)
     {
         public static ReadinessVerdict Success => new(true, null);
         public static ReadinessVerdict Wait => new(false, null);
         public static ReadinessVerdict Fail(string message) => new(false, message);
+        public static ReadinessVerdict Stopped(string message) => new(false, message, true);
+    }
+}
+
+// Removes a temporary container once the stream that reads from it is closed.
+internal sealed class CleanupStream(Stream inner, Func<Task> cleanup) : Stream
+{
+    private int disposed;
+
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        inner.ReadAsync(buffer, cancellationToken);
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        inner.ReadAsync(buffer, offset, count, cancellationToken);
+
+    public override void Flush()
+    {
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 0)
+        {
+            await inner.DisposeAsync();
+            await cleanup();
+        }
+
+        await base.DisposeAsync();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && Interlocked.Exchange(ref disposed, 1) == 0)
+        {
+            inner.Dispose();
+            cleanup().GetAwaiter().GetResult();
+        }
+
+        base.Dispose(disposing);
     }
 }

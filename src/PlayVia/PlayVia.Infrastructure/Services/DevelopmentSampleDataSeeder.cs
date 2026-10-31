@@ -1,9 +1,12 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Dtos.VersionUploads;
+using PlayVia.Application.Exceptions;
 using PlayVia.Application.Interfaces;
 using PlayVia.Application.Services.Adapters;
 using PlayVia.Domain.Entities;
@@ -22,8 +25,10 @@ public static class DevelopmentSampleDataSeeder
     public const string SampleArchiveFileName = "playvia-minecraft-server.zip";
     public const string SampleVersion = "0.1.0-dev";
     public const string FabricArchiveFileName = "playvia-minecraft-fabric-server.zip";
-    public const string FabricSampleVersion = "0.1.0-dev-fabric";
+    public const string FabricSampleVersion = "0.2.0-dev-fabric";
     public const string ManagedSampleVersion = "0.2.0-dev";
+    public const string PaperArchiveFileName = "playvia-minecraft-paper-server.zip";
+    public const string PaperSampleVersion = "0.3.0-dev-paper";
 
     private static readonly Guid GameId =
         Guid.Parse("0199EF20-0000-7000-8000-000000000002");
@@ -37,8 +42,11 @@ public static class DevelopmentSampleDataSeeder
         """{"game":{"type":"minecraft-slp","service":"minecraft","port":25565}}""";
 
     // The main Minecraft adapter with only the features each sample runtime can
-    // really support. Vanilla loads no mods; loaded chunks and container
-    // commands have no implementation, so neither sample declares them.
+    // really support. Vanilla loads no mods, and only Paper reports loaded
+    // chunks. RCON is the itzg image's default (ENABLE_RCON is not disabled; the
+    // image generates the password inside the container), and the console
+    // features were verified against that image. The container command line
+    // and the file manager are platform capabilities and are never declared.
     public const string SampleAdapterConfiguration =
         """
         {
@@ -57,7 +65,7 @@ public static class DevelopmentSampleDataSeeder
         {
           "adapter": "minecraft",
           "service": "minecraft",
-          "runtime": { "distribution": "fabric", "gameVersion": "1.21.1" },
+          "runtime": { "distribution": "fabric", "gameVersion": "latest" },
           "features": [
             "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
             "graceful-shutdown", "game-commands", "managed-configuration", "mod-management", "world-management"
@@ -66,10 +74,12 @@ public static class DevelopmentSampleDataSeeder
         """;
 
     // The same Vanilla package with every feature its runtime (the itzg image
-    // with RCON) really supports, including the administration features. Not
-    // declared: mod management (Vanilla loads no mods), loaded chunks (no data
-    // source), and server password, MOTD and maximum players, which the
-    // Minecraft adapter does not implement. They stay visible as unsupported.
+    // with RCON) really supports, including the administration features and
+    // the MOTD (the package sets no MOTD environment variable, so the image
+    // keeps server.properties' value). Not declared: mod management (Vanilla
+    // loads no mods), loaded chunks (Vanilla has no command that reports them),
+    // and server password and maximum players, which the Minecraft adapter
+    // does not implement. They stay visible as unsupported.
     public const string ManagedAdapterConfiguration =
         """
         {
@@ -79,7 +89,24 @@ public static class DevelopmentSampleDataSeeder
           "features": [
             "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
             "game-commands", "player-kick", "whitelist", "server-logs", "player-messages", "operators",
-            "world-management", "managed-configuration", "graceful-shutdown"
+            "world-management", "managed-configuration", "graceful-shutdown", "motd"
+          ]
+        }
+        """;
+
+    // Paper (latest, verified on Paper 26.3) adds loaded chunks through
+    // /paper chunkinfo. Paper stores the Nether and the End in separate
+    // folders, so world management is not declared; it loads plugins, not mods.
+    public const string PaperAdapterConfiguration =
+        """
+        {
+          "adapter": "minecraft",
+          "service": "minecraft",
+          "runtime": { "distribution": "paper", "gameVersion": "latest" },
+          "features": [
+            "player-count", "player-list", "tps", "mspt", "loaded-entities", "loaded-chunks", "player-history",
+            "game-commands", "player-kick", "whitelist", "server-logs", "player-messages", "operators",
+            "managed-configuration", "graceful-shutdown", "motd"
           ]
         }
         """;
@@ -90,12 +117,15 @@ public static class DevelopmentSampleDataSeeder
     [
         new(SampleVersion, SampleArchiveFileName, SampleAdapterConfiguration, VanillaNotes),
         new(FabricSampleVersion, FabricArchiveFileName, FabricAdapterConfiguration,
-            "# Fabric sample\n\nMinecraft 1.21.1 with the Fabric loader. Mods can be uploaded, staged and activated."),
+            "# Fabric sample\n\nThe latest Minecraft release with the Fabric loader. Mods can be uploaded, staged and activated."),
         new(ManagedSampleVersion, SampleArchiveFileName, ManagedAdapterConfiguration,
             "# Managed Vanilla sample\n\nThe Vanilla package with the administration features its runtime supports: " +
-            "kicking players, messages, whitelist, operators, the server log and the real-time game console. " +
-            "Mods, loaded chunks, a server password, the MOTD and the maximum player count are not supported " +
-            "by this runtime or adapter and are shown as such.")
+            "kicking players, messages, whitelist, operators, the server log, the real-time game console and the " +
+            "MOTD (applied with a restart). Mods, loaded chunks, a server password and the maximum player count are " +
+            "not supported by this runtime or adapter and are shown as such."),
+        new(PaperSampleVersion, PaperArchiveFileName, PaperAdapterConfiguration,
+            "# Paper sample\n\nThe latest Paper server. Besides the administration features it reports loaded chunks " +
+            "(/paper chunkinfo) and loaded entities through RCON. Mods and world switching are not supported by Paper.")
     ];
 
     private const string VanillaNotes = @"# Favet rapi nam Pergama
@@ -188,30 +218,131 @@ public static class DevelopmentSampleDataSeeder
         }
         """;
 
-    // Removes the sample definition's versions (and their file mappings) so they
-    // can be recreated through the pipeline. Shared artifact content is kept: it
-    // is global, and unreferenced blobs are reclaimed by the storage cleanup.
-    // Fails on FK restrict if something (e.g. a server instance) still references them.
+    // Removes the sample definition and everything created from it, then
+    // recreates it through the pipeline from the incoming sample packages:
+    //  - servers of its versions: their runtime (containers, volumes, game
+    //    data), workspace and staged uploads, then their operations, backups,
+    //    metric samples and the instances themselves;
+    //  - drafts of its versions and its version upload operations;
+    //  - its versions, feature verifications and file mappings;
+    //  - artifacts no other version references, and every unreferenced blob.
+    // Runtime resources go first: if one cannot be removed, no row is deleted
+    // and the reset can be repeated. The blob cleanup is store-wide, so do not
+    // run a reset while the API is processing an upload.
     public static async Task ResetAsync(
         IServiceProvider services,
         CancellationToken cancellationToken = default)
     {
         var database = services.GetRequiredService<PlayViaDbContext>();
-        database.ServerDefinitionVersionFiles.RemoveRange(
-            await database.ServerDefinitionVersionFiles
-                .Where(item => item.ServerDefinitionVersion.ServerDefinitionId == DefinitionId)
+        var versionIds = await database.ServerDefinitionVersions
+            .Where(item => item.ServerDefinitionId == DefinitionId)
+            .Select(item => item.Id)
+            .ToListAsync(cancellationToken);
+        var servers = await database.ServerInstances
+            .Where(item => versionIds.Contains(item.ServerDefinitionVersionId))
+            .ToListAsync(cancellationToken);
+        var serverIds = servers.Select(item => item.Id).ToList();
+        var operations = await database.ServerOperations
+            .Where(item => serverIds.Contains(item.ServerInstanceId))
+            .ToListAsync(cancellationToken);
+
+        await RemoveServerResourcesAsync(services, database, servers, operations, cancellationToken);
+
+        database.ServerBackups.RemoveRange(
+            await database.ServerBackups
+                .Where(item => serverIds.Contains(item.ServerInstanceId))
+                .ToListAsync(cancellationToken));
+        database.ServerOperations.RemoveRange(operations);
+        // Metric samples are removed by their cascading foreign key.
+        database.ServerInstances.RemoveRange(servers);
+        database.ServerDrafts.RemoveRange(
+            await database.ServerDrafts
+                .Where(item => versionIds.Contains(item.ServerDefinitionVersionId))
+                .ToListAsync(cancellationToken));
+        database.VersionUploadOperations.RemoveRange(
+            await database.VersionUploadOperations
+                .Where(item => item.ServerDefinitionId == DefinitionId ||
+                               (item.ServerDefinitionVersionId != null &&
+                                versionIds.Contains(item.ServerDefinitionVersionId.Value)))
+                .ToListAsync(cancellationToken));
+        database.ServerDefinitionVersionFeatures.RemoveRange(
+            await database.ServerDefinitionVersionFeatures
+                .Where(item => versionIds.Contains(item.ServerDefinitionVersionId))
+                .ToListAsync(cancellationToken));
+        var files = await database.ServerDefinitionVersionFiles
+            .Where(item => versionIds.Contains(item.ServerDefinitionVersionId))
+            .ToListAsync(cancellationToken);
+        var artifactIds = files.Select(item => item.ArtifactId).Distinct().ToList();
+        database.ServerDefinitionVersionFiles.RemoveRange(files);
+        // Artifacts are shared by content; keep those another version still maps.
+        database.Artifacts.RemoveRange(
+            await database.Artifacts
+                .Where(item => artifactIds.Contains(item.Id) &&
+                               !item.VersionFiles.Any(file => !versionIds.Contains(file.ServerDefinitionVersionId)))
                 .ToListAsync(cancellationToken));
         database.ServerDefinitionVersions.RemoveRange(
             await database.ServerDefinitionVersions
-                .Where(item => item.ServerDefinitionId == DefinitionId)
+                .Where(item => versionIds.Contains(item.Id))
                 .ToListAsync(cancellationToken));
         database.ServerDefinitions.RemoveRange(
             await database.ServerDefinitions
                 .Where(item => item.Id == DefinitionId)
                 .ToListAsync(cancellationToken));
         await database.SaveChangesAsync(cancellationToken);
+        database.ChangeTracker.Clear();
+
+        await services.GetRequiredService<IArtifactBlobStore>().CleanupAbandonedAsync(
+            TimeSpan.Zero,
+            services.GetRequiredService<IVersionUploadRepository>(),
+            cancellationToken);
 
         await EnsureExistsAsync(services, cancellationToken);
+    }
+
+    private static async Task RemoveServerResourcesAsync(
+        IServiceProvider services,
+        PlayViaDbContext database,
+        IReadOnlyList<ServerInstance> servers,
+        IReadOnlyList<ServerOperation> operations,
+        CancellationToken cancellationToken)
+    {
+        if (servers.Count == 0)
+        {
+            return;
+        }
+
+        var strategies = services.GetRequiredService<IDeploymentStrategyResolver>();
+        var hostingModes = await database.DeploymentTargets
+            .Where(item => servers.Select(server => server.DeploymentTargetId).Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, item => item.HostingMode, cancellationToken);
+
+        // Deleted servers had their resources removed before they were marked deleted.
+        foreach (var server in servers.Where(item => item.DeletedAt is null))
+        {
+            var reference = new ServerRuntimeReference(
+                server.Id,
+                hostingModes[server.DeploymentTargetId],
+                server.RuntimeId,
+                new ServerReadiness(null, null));
+            try
+            {
+                await strategies.Resolve(reference.HostingMode).DeleteAsync(reference, cancellationToken);
+            }
+            catch (DeploymentException exception) when (
+                exception.Kind == DeploymentFailureKind.Unsupported && server.RuntimeId is null)
+            {
+                // Nothing was ever provisioned for an unsupported hosting mode.
+            }
+        }
+
+        // Content uploads still waiting for their operation.
+        var uploads = services.GetRequiredService<IServerUploadStore>();
+        foreach (var uploadId in operations
+                     .Select(item => ServerOperationPayload.Parse(item.PayloadJson).UploadId)
+                     .OfType<Guid>())
+        {
+            await uploads.DeleteAsync(uploadId, cancellationToken);
+        }
     }
 
     public static async Task EnsureExistsAsync(
@@ -282,8 +413,7 @@ public static class DevelopmentSampleDataSeeder
             {
                 item.Id,
                 HasFiles = item.Files.Any(),
-                item.MonitoringConfigurationJson,
-                item.AdapterConfigurationJson
+                item.MonitoringConfigurationJson
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (existing is { HasFiles: true })
@@ -297,13 +427,12 @@ public static class DevelopmentSampleDataSeeder
                 await database.SaveChangesAsync(cancellationToken);
             }
 
-            if (existing.AdapterConfigurationJson is null)
-            {
-                // Development data seeded before the adapter registry existed is
-                // verified with the same validator as an upload, never assumed.
-                await VerifyExistingVersionAsync(services, database, version, sample, cancellationToken);
-            }
-
+            // Development data seeded before the adapter registry existed, or
+            // verified by an older adapter (for example before it recorded
+            // which server.properties entries the package leaves to the
+            // server), is verified again with the same validator as an
+            // upload, never assumed.
+            await VerifyExistingVersionAsync(services, database, version, sample, cancellationToken);
             return;
         }
 
@@ -352,6 +481,16 @@ public static class DevelopmentSampleDataSeeder
                 string.Join(" ", issues.Select(issue => issue.Message)));
         }
 
+        if (version.AdapterConfigurationJson is { } current &&
+            JsonNode.DeepEquals(JsonNode.Parse(current), JsonNode.Parse(verified.NormalizedConfigurationJson)))
+        {
+            return;
+        }
+
+        database.ServerDefinitionVersionFeatures.RemoveRange(
+            await database.ServerDefinitionVersionFeatures
+                .Where(feature => feature.ServerDefinitionVersionId == version.Id)
+                .ToListAsync(cancellationToken));
         version.GameAdapterId = verified.AdapterId;
         version.AdapterConfigurationJson = verified.NormalizedConfigurationJson;
         version.FeaturesVerifiedAt = DateTimeOffset.UtcNow;

@@ -6,6 +6,8 @@ import { usePostApiMyServersServerIdStart } from '../api/generated/my-servers/my
 import { usePostApiMyServersServerIdStop } from '../api/generated/my-servers/my-servers'
 import {
   useGetApiMyServersServerIdDetails,
+  usePostApiMyServersServerIdMaintenanceStart,
+  usePostApiMyServersServerIdMaintenanceStop,
   usePostApiMyServersServerIdOperationsOperationIdCancel,
   usePostApiMyServersServerIdRestart,
 } from '../api/generated/server-management/server-management'
@@ -18,6 +20,7 @@ import { MyServersConfigSection } from '../components/MyServersDetails/MyServers
 import { MyServersDetailsTabs } from '../components/MyServersDetails/MyServersDetailsTabs'
 import { MyServersDetailsSkeleton } from '../components/MyServersDetails/MyServersDetailsSkeleton'
 import { MyServersGeneralSection } from '../components/MyServersDetails/MyServersGeneralSection'
+import { MaintenanceDialog } from '../components/MyServersDetails/MaintenanceDialog'
 import { MyServersHeaderSection } from '../components/MyServersDetails/MyServersHeaderSection'
 import { MyServersManagementSection } from '../components/MyServersDetails/MyServersManagementSection'
 import { MyServersPerformanceSection } from '../components/MyServersDetails/MyServersPerformanceSection'
@@ -35,16 +38,15 @@ import {
 import { usePreferencesStore } from '../contexts/preferences-store'
 import { usePollingRefresh } from '../hooks/use-polling-refresh'
 import { createIdempotencyKey, getApiProblem } from '../utils/api-problem'
+import type { DetailsNotice } from '../types/server-details'
 import { formatDateTime } from '../utils/format'
-import { invalidateServerQueries, isServerQuery } from '../utils/server-queries'
+import {
+  invalidateServerQueries,
+  refreshServerQueries,
+} from '../utils/server-queries'
 
 // While an operation runs, progress is refreshed more often than the preference.
 const OPERATION_REFRESH_SECONDS = 5
-
-export interface DetailsNotice {
-  tone: 'error' | 'success' | 'info'
-  message: string
-}
 
 export function MyServersDetailsPage() {
   const { serverId = '' } = useParams<{ serverId: string }>()
@@ -72,11 +74,7 @@ export function MyServersDetailsPage() {
     : preferredSeconds
 
   const refresh = useCallback(
-    () =>
-      queryClient.refetchQueries({
-        type: 'active',
-        predicate: (query) => isServerQuery(serverId, query.queryKey, false),
-      }),
+    () => refreshServerQueries(queryClient, serverId),
     [queryClient, serverId],
   )
   const polling = usePollingRefresh({
@@ -106,8 +104,16 @@ export function MyServersDetailsPage() {
   const stop = usePostApiMyServersServerIdStop()
   const restart = usePostApiMyServersServerIdRestart()
   const cancel = usePostApiMyServersServerIdOperationsOperationIdCancel()
+  const startMaintenance = usePostApiMyServersServerIdMaintenanceStart()
+  const stopMaintenance = usePostApiMyServersServerIdMaintenanceStop()
+  const [confirmMaintenance, setConfirmMaintenance] = useState(false)
   const busy =
-    start.isPending || stop.isPending || restart.isPending || cancel.isPending
+    start.isPending ||
+    stop.isPending ||
+    restart.isPending ||
+    cancel.isPending ||
+    startMaintenance.isPending ||
+    stopMaintenance.isPending
 
   const report = useCallback(
     async (action: () => Promise<unknown>, failure: string) => {
@@ -203,6 +209,17 @@ export function MyServersDetailsPage() {
         }
         onStop={() => setShutdown('stop')}
         onRestart={() => setShutdown('restart')}
+        onStartMaintenance={() => setConfirmMaintenance(true)}
+        onStopMaintenance={() =>
+          void report(
+            () =>
+              stopMaintenance.mutateAsync({
+                serverId,
+                data: { idempotencyKey: createIdempotencyKey() },
+              }),
+            'Ending maintenance mode failed',
+          )
+        }
         onCancelOperation={(operationId) =>
           void report(
             () => cancel.mutateAsync({ serverId, operationId }),
@@ -257,7 +274,7 @@ export function MyServersDetailsPage() {
         {tab === 'backup' && <MyServersBackupsSection serverId={serverId} />}
         {tab === 'config' && (
           <MyServersConfigSection
-            serverId={serverId}
+            details={data}
             busy={data.server.currentOperation !== null}
             onNotice={setNotice}
           />
@@ -280,6 +297,23 @@ export function MyServersDetailsPage() {
         busy={busy}
         onConfirm={handleShutdown}
         onClose={() => setShutdown(null)}
+      />
+      <MaintenanceDialog
+        open={confirmMaintenance}
+        serverName={data.server.name}
+        busy={busy}
+        onClose={() => setConfirmMaintenance(false)}
+        onConfirm={() => {
+          setConfirmMaintenance(false)
+          void report(async () => {
+            await startMaintenance.mutateAsync({
+              serverId,
+              data: { idempotencyKey: createIdempotencyKey() },
+            })
+            // The terminal is what maintenance mode is for.
+            selectSection('cli')
+          }, 'Starting maintenance mode failed')
+        }}
       />
     </div>
   )

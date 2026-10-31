@@ -147,6 +147,8 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
     public ContainerRuntimeException? StopFailure { get; set; }
     public ContainerRuntimeException? InspectFailure { get; set; }
     public bool StopLeavesRunning { get; set; }
+    // The exit code a stopped container reports (137: killed after the grace period).
+    public int? StoppedExitCode { get; set; } = 0;
     public int GamePort { get; set; } = 40000;
     public string ServiceName { get; set; } = "game";
 
@@ -225,7 +227,8 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
                         ServiceName,
                         running ? "running" : "exited",
                         ContainerHealth.None,
-                        running ? new Dictionary<int, int> { [25565] = GamePort } : new Dictionary<int, int>())
+                        running ? new Dictionary<int, int> { [25565] = GamePort } : new Dictionary<int, int>(),
+                        running ? null : StoppedExitCode)
                 ]
                 : []));
     }
@@ -429,6 +432,13 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
                 return new ContainerCommandResult(0, string.Empty, false);
             case "chown":
                 return new ContainerCommandResult(0, string.Empty, false);
+            case "rm":
+            {
+                var path = operands[0];
+                Files.RemoveWhere(item => item == path || item.StartsWith(path + "/", StringComparison.Ordinal));
+                Directories.RemoveWhere(item => item == path || item.StartsWith(path + "/", StringComparison.Ordinal));
+                return new ContainerCommandResult(0, string.Empty, false);
+            }
             case "mv":
             {
                 var (from, to) = (operands[0], operands[1]);
@@ -534,17 +544,174 @@ internal sealed class FakeContainerRuntime : IContainerRuntime
         return Task.FromResult<IInteractiveProcess>(process);
     }
 
-    public Task<IInteractiveProcess> StartExecSessionAsync(
+    public Task<ITerminalProcess> StartTerminalAsync(
         ContainerDeployment deployment,
         string service,
         IReadOnlyList<string> arguments,
         string? user,
+        TerminalSize size,
+        CancellationToken cancellationToken,
+        bool maintenance = false)
+    {
+        if (maintenance && !MaintenanceRunning)
+        {
+            throw new ContainerRuntimeException(ContainerFailureKind.RuntimeUnavailable, "No maintenance container runs.");
+        }
+
+        var process = new FakeInteractiveProcess { Respond = input => input + "$ " };
+        process.Sizes.Add(size);
+        process.Emit("$ ");
+        ExecSessions.Add((maintenance ? service + " (maintenance)" : service, arguments, user, process));
+        return Task.FromResult<ITerminalProcess>(process);
+    }
+
+    public bool MaintenanceRunning { get; set; }
+    public List<string> MaintenanceCalls { get; } = [];
+
+    public Task StartMaintenanceAsync(ContainerDeployment deployment, string service, CancellationToken cancellationToken)
+    {
+        MaintenanceCalls.Add("start " + service);
+        MaintenanceRunning = true;
+        return Task.CompletedTask;
+    }
+
+    public Task StopMaintenanceAsync(ContainerDeployment deployment, CancellationToken cancellationToken)
+    {
+        MaintenanceCalls.Add("stop");
+        MaintenanceRunning = false;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> IsMaintenanceRunningAsync(ContainerDeployment deployment, CancellationToken cancellationToken) =>
+        Task.FromResult(MaintenanceRunning);
+
+    // When set, the service's persistent storage /data is this local folder
+    // and file commands (sh scripts) really run on it, with paths mapped.
+    public string? LocalStorage { get; set; }
+    public List<(IReadOnlyList<string> Arguments, string? User, bool Running)> FileCommands { get; } = [];
+
+    public Task<IReadOnlyList<ContainerVolumeMount>> ListVolumeMountsAsync(
+        ContainerDeployment deployment,
+        string service,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ContainerVolumeMount>>(
+            Deployments.ContainsKey(deployment.ProjectName)
+                ? [new ContainerVolumeMount(deployment.ProjectName + "_data", "/data")]
+                : []);
+
+    public async Task<ContainerCommandResult> RunAsUserAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running,
+        Stream? input,
+        TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        var process = new FakeInteractiveProcess { Respond = input => input + "$ " };
-        process.Emit("$ ");
-        ExecSessions.Add((service, arguments, user, process));
-        return Task.FromResult<IInteractiveProcess>(process);
+        FileCommands.Add((arguments, user, running));
+        if (OnExec?.Invoke(arguments) is { } scripted)
+        {
+            return scripted;
+        }
+
+        using var process = StartLocal(arguments);
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var error = process.StandardError.ReadToEndAsync(cancellationToken);
+        if (input is not null)
+        {
+            await input.CopyToAsync(process.StandardInput.BaseStream, cancellationToken);
+        }
+
+        process.StandardInput.Close();
+        await process.WaitForExitAsync(cancellationToken);
+        return new ContainerCommandResult(process.ExitCode, Unmap(await output), false, Unmap(await error));
+    }
+
+    public Task<Stream> OpenOutputStreamAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running,
+        CancellationToken cancellationToken)
+    {
+        FileCommands.Add((arguments, user, running));
+        var process = StartLocal(arguments);
+        process.StandardInput.Close();
+        return Task.FromResult<Stream>(new LocalOutputStream(process));
+    }
+
+    private System.Diagnostics.Process StartLocal(IReadOnlyList<string> arguments)
+    {
+        var storage = LocalStorage ?? throw new InvalidOperationException("No local storage is configured.");
+        var info = new System.Diagnostics.ProcessStartInfo(arguments[0])
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in arguments.Skip(1))
+        {
+            info.ArgumentList.Add(argument == "/data" || argument.StartsWith("/data/", StringComparison.Ordinal)
+                ? storage + argument["/data".Length..]
+                : argument.Replace("\n/data/", "\n" + storage + "/", StringComparison.Ordinal)
+                    .Replace("\n/data\n", "\n" + storage + "\n", StringComparison.Ordinal));
+        }
+
+        return System.Diagnostics.Process.Start(info)!;
+    }
+
+    private string Unmap(string text) =>
+        LocalStorage is { } storage ? text.Replace(Path.GetFullPath(storage), "/data", StringComparison.Ordinal) : text;
+
+    private sealed class LocalOutputStream(System.Diagnostics.Process process) : Stream
+    {
+        private readonly Stream output = process.StandardOutput.BaseStream;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await output.ReadAsync(buffer, cancellationToken);
+            if (read == 0 && buffer.Length > 0)
+            {
+                await process.WaitForExitAsync(cancellationToken);
+                if (process.ExitCode != 0)
+                {
+                    throw new IOException("exit " + process.ExitCode);
+                }
+            }
+
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private bool disposed;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !disposed)
+            {
+                disposed = true;
+                if (!process.HasExited)
+                {
+                    process.Kill(true);
+                }
+
+                process.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     public Task RemoveAsync(ContainerDeployment deployment, CancellationToken cancellationToken)

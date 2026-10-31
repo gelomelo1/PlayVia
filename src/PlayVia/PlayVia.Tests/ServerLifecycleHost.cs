@@ -109,7 +109,8 @@ internal sealed class ServerLifecycleHost : IAsyncDisposable
         string compose = ZipBuilder.Compose,
         string version = "1.0.0",
         string? adapter = null,
-        PublisherType publisher = PublisherType.Community)
+        PublisherType publisher = PublisherType.Community,
+        ReadinessProbe? probe = null)
     {
         Guid definitionId;
         await using (var scope = CreateScope())
@@ -142,7 +143,7 @@ internal sealed class ServerLifecycleHost : IAsyncDisposable
         await using (var scope = CreateScope())
         {
             var request = UploadPipelineHost.CreateRequest(
-                archive, OtherOwner, definitionId, version, Manifest) with
+                archive, OtherOwner, definitionId, version, Manifest, probe) with
             {
                 MonitoringConfigurationJson = monitoring,
                 AdapterConfigurationJson = adapter

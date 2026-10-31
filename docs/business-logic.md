@@ -410,9 +410,9 @@ Blob files and database rows cannot share one transaction, so the pipeline order
 
 ### Development sample data
 
-`DevelopmentSampleDataSeeder` creates the sample game and definition directly, but creates the sample version **only** through `IVersionUploadPipeline`: the same stages, a real Docker smoke test, and real storage, with no shortcut. It loads `playvia-minecraft-server.zip` from `Storage__UploadSourceDirectory` first and otherwise from the repository fixture `src/PlayVia/PlayVia.Infrastructure/Assets/playvia-minecraft-server.zip`, which is copied to the build output. The fixture contains a root-level `docker-compose.yml` that uses `{{playvia.server-name}}` and `{{playvia.max-players}}`. Its manifest also demonstrates the multi-select, autocomplete, and multi-autocomplete controls, a server-name regex with a custom message, and custom minimum/maximum player-count messages.
+`DevelopmentSampleDataSeeder` creates the sample game and definition directly, but creates the sample version **only** through `IVersionUploadPipeline`: the same stages, a real Docker smoke test, and real storage, with no shortcut. It loads `playvia-minecraft-server.zip` from `Storage__UploadSourceDirectory` first and otherwise from the repository fixture `src/PlayVia/PlayVia.Infrastructure/Assets/playvia-minecraft-server.zip`, which is copied to the build output. The fixture contains a root-level `docker-compose.yml` that uses `{{playvia.server-name}}` and `{{playvia.max-players}}`. Its manifest also demonstrates the multi-select, autocomplete, and multi-autocomplete controls, a server-name regex with a custom message, and custom minimum/maximum player-count messages. The Fabric (`playvia-minecraft-fabric-server.zip`) and Paper (`playvia-minecraft-paper-server.zip`) samples are seeded the same way; each version declares only the adapter features its runtime really supports (see [adapters-and-server-management.md](adapters-and-server-management.md), section 16).
 
-The seeder is idempotent: it skips a sample version that already has file mappings and replaces a legacy version without files. It throws an actionable error when the ZIP is missing or the pipeline fails. It runs only in Development: the API calls it during `--migrate` when `IsDevelopment()`, and `--reseed-dev-data` (which deletes the sample definition's versions and recreates them) is rejected outside Development. Seeding needs Docker and internet access because the smoke test pulls and starts the game image.
+The seeder is idempotent: it skips a sample version that already has file mappings and replaces a legacy version without files. It throws an actionable error when the ZIP is missing or the pipeline fails. It runs only in Development: the API calls it during `--migrate` when `IsDevelopment()`, and `--reseed-dev-data` (which deletes the sample definition and everything created from it — servers of its versions with their containers, volumes, workspaces and rows, drafts, upload operations, versions, unreferenced artifacts and blobs — and recreates it through the pipeline) is rejected outside Development. Seeding needs Docker and internet access because the smoke test pulls and starts the game image.
 
 ### Configuration reference
 
@@ -608,7 +608,7 @@ Readiness for `Running` (Test hosting): the declared container health check of t
 | `UpdateConfiguration` | Apply a particular validated configuration revision. **Implemented** (Test hosting). |
 | `Delete`              | Stop if necessary and remove the runtime resources required by deletion policy. |
 | `ManageMods`          | Stage, activate or deactivate mods of a compatible runtime. **Implemented.** |
-| `ManageWorlds`        | Stage or activate a world of a compatible runtime. **Implemented.** |
+| `ManageWorlds`        | Stage or activate a world of a compatible runtime; every world keeps its name, and the replaced world is kept under the name the owner chose. **Implemented.** |
 
 ### Operation statuses
 

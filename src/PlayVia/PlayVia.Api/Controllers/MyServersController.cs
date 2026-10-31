@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using PlayVia.Api.Extensions;
 using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
 using PlayVia.Domain.Enums;
@@ -17,37 +16,40 @@ namespace PlayVia.Api.Controllers;
 public sealed class MyServersController(
     IMyServersService myServersService,
     IServerLifecycleService lifecycleService,
-    IServerManagementService managementService) : ControllerBase
+    IServerManagementService managementService) : OwnerControllerBase
 {
     /// <summary>Returns all server cards, their progress and monitoring, and the aggregates.</summary>
     [HttpGet]
     [ProducesResponseType(typeof(MyServersOverviewDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<MyServersOverviewDto>> GetOverview(CancellationToken cancellationToken)
-    {
-        if (User.GetUserId() is not { } userId)
-        {
-            return Unauthorized();
-        }
-
-        return Ok(await myServersService.GetOverviewAsync(userId, cancellationToken));
-    }
+    public Task<ActionResult<MyServersOverviewDto>> GetOverview(CancellationToken cancellationToken) =>
+        RunAsync(userId => myServersService.GetOverviewAsync(userId, cancellationToken));
 
     /// <summary>Returns one server card with its current progress and monitoring.</summary>
     [HttpGet("{serverId:guid}")]
     [ProducesResponseType(typeof(ServerCardDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ServerCardDto>> GetServer(Guid serverId, CancellationToken cancellationToken)
-    {
-        if (User.GetUserId() is not { } userId)
-        {
-            return Unauthorized();
-        }
+    public Task<ActionResult<ServerCardDto>> GetServer(Guid serverId, CancellationToken cancellationToken) =>
+        RespondAsync<ServerCardDto>(async userId =>
+            await myServersService.GetServerAsync(userId, serverId, cancellationToken) is { } server ? Ok(server) : NotFound());
 
-        var server = await myServersService.GetServerAsync(userId, serverId, cancellationToken);
-        return server is null ? NotFound() : Ok(server);
-    }
+    /// <summary>
+    /// Returns one operation of the server with its stage, steps and outcome, also after it finished,
+    /// so a client can follow the operation a request started until it completes.
+    /// </summary>
+    [HttpGet("{serverId:guid}/operations/{operationId:guid}")]
+    [ProducesResponseType(typeof(ServerOperationProgressDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<ServerOperationProgressDto>> GetOperation(
+        Guid serverId,
+        Guid operationId,
+        CancellationToken cancellationToken) =>
+        RespondAsync<ServerOperationProgressDto>(async userId =>
+            await myServersService.GetOperationAsync(userId, serverId, operationId, cancellationToken) is { } operation
+                ? Ok(operation)
+                : NotFound());
 
     /// <summary>Validates the request and starts the server creation workflow.</summary>
     [HttpPost]
@@ -56,17 +58,10 @@ public sealed class MyServersController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ServerOperationAcceptedDto>> CreateServer(
+    public Task<ActionResult<ServerOperationAcceptedDto>> CreateServer(
         CreateServerRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (User.GetUserId() is not { } userId)
-        {
-            return Unauthorized();
-        }
-
-        return Accepted(await lifecycleService.CreateAsync(userId, request, cancellationToken));
-    }
+        CancellationToken cancellationToken) =>
+        AcceptAsync(userId => lifecycleService.CreateAsync(userId, request, cancellationToken));
 
     /// <summary>Starts a stopped or failed server.</summary>
     [HttpPost("{serverId:guid}/start")]
@@ -91,19 +86,12 @@ public sealed class MyServersController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ServerOperationAcceptedDto>> StopServer(
+    public Task<ActionResult<ServerOperationAcceptedDto>> StopServer(
         Guid serverId,
         ServerShutdownRequest? request,
-        CancellationToken cancellationToken)
-    {
-        if (User.GetUserId() is not { } userId)
-        {
-            return Unauthorized();
-        }
-
-        return Accepted(await managementService.RequestShutdownAsync(
+        CancellationToken cancellationToken) =>
+        AcceptAsync(userId => managementService.RequestShutdownAsync(
             userId, serverId, ServerOperationType.Stop, request ?? new ServerShutdownRequest(), cancellationToken));
-    }
 
     /// <summary>Deletes the server and its runtime resources, including game data.</summary>
     [HttpDelete("{serverId:guid}")]
@@ -118,18 +106,11 @@ public sealed class MyServersController(
         CancellationToken cancellationToken) =>
         RequestAsync(serverId, ServerOperationType.Delete, new ServerOperationRequest(idempotencyKey), cancellationToken);
 
-    private async Task<ActionResult<ServerOperationAcceptedDto>> RequestAsync(
+    private Task<ActionResult<ServerOperationAcceptedDto>> RequestAsync(
         Guid serverId,
         ServerOperationType type,
         ServerOperationRequest? request,
-        CancellationToken cancellationToken)
-    {
-        if (User.GetUserId() is not { } userId)
-        {
-            return Unauthorized();
-        }
-
-        return Accepted(await lifecycleService.RequestOperationAsync(
+        CancellationToken cancellationToken) =>
+        AcceptAsync(userId => lifecycleService.RequestOperationAsync(
             userId, serverId, type, request?.IdempotencyKey, cancellationToken));
-    }
 }

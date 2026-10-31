@@ -30,4 +30,7 @@ export interface ServerCardDto {
   actions: ServerActionsDto
   monitoring: ServerMonitoringDto
   createdAt: string
+  lastNotedOperation?: null | ServerOperationProgressDto
+  /** @nullable */
+  maintenanceSince?: string | null
 }

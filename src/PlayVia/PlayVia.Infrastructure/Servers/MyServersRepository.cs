@@ -1,6 +1,8 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
+using PlayVia.Domain.Entities;
 using PlayVia.Infrastructure.Persistence;
 
 namespace PlayVia.Infrastructure.Servers;
@@ -20,6 +22,40 @@ public sealed class MyServersRepository(PlayViaDbContext database) : IMyServersR
         Guid serverId,
         CancellationToken cancellationToken) =>
         await Query(ownerUserId, serverId).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<ServerOperationEntry?> GetOperationAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        Guid operationId,
+        CancellationToken cancellationToken) =>
+        await database.ServerOperations
+            .AsNoTracking()
+            .Where(operation => operation.Id == operationId &&
+                                operation.ServerInstanceId == serverId &&
+                                operation.ServerInstance.OwnerUserId == ownerUserId &&
+                                operation.ServerInstance.DeletedAt == null)
+            .Select(OperationEntry)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static readonly Expression<Func<ServerOperation, ServerOperationEntry>> OperationEntry =
+        operation => new ServerOperationEntry(
+            operation.Id,
+            operation.Type,
+            operation.Status,
+            operation.Stage,
+            operation.StageCode,
+            operation.StatusMessage,
+            operation.ErrorCode,
+            operation.ErrorMessage,
+            operation.IssuesJson,
+            operation.CreatedAt,
+            operation.StartedAt,
+            operation.UpdatedAt,
+            operation.CompletedAt,
+            operation.PayloadJson,
+            operation.CancellationRequestedAt,
+            operation.ScheduledFor,
+            operation.ResultJson);
 
     private IQueryable<ServerCardEntry> Query(Guid ownerUserId, Guid? serverId) =>
         database.ServerInstances
@@ -47,23 +83,10 @@ public sealed class MyServersRepository(PlayViaDbContext database) : IMyServersR
                 instance.ServerDefinitionVersion.MonitoringConfigurationJson,
                 instance.CreatedAt,
                 instance.Operations
+                    .AsQueryable()
                     .OrderByDescending(operation => operation.CreatedAt)
                     .ThenByDescending(operation => operation.Id)
-                    .Select(operation => new ServerOperationEntry(
-                        operation.Id,
-                        operation.Type,
-                        operation.Status,
-                        operation.Stage,
-                        operation.StageCode,
-                        operation.StatusMessage,
-                        operation.ErrorCode,
-                        operation.ErrorMessage,
-                        operation.IssuesJson,
-                        operation.CreatedAt,
-                        operation.StartedAt,
-                        operation.UpdatedAt,
-                        operation.CompletedAt,
-                        operation.PayloadJson,
-                        operation.CancellationRequestedAt))
-                    .FirstOrDefault()));
+                    .Select(OperationEntry)
+                    .FirstOrDefault(),
+                instance.MaintenanceSince));
 }

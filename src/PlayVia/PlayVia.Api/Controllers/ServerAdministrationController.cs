@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using PlayVia.Api.Extensions;
 using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Interfaces;
 
@@ -16,7 +15,7 @@ namespace PlayVia.Api.Controllers;
 [Route("api/my-servers/{serverId:guid}")]
 [Produces("application/json")]
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
-public sealed class ServerAdministrationController(IServerAdministrationService administration) : ControllerBase
+public sealed class ServerAdministrationController(IServerAdministrationService administration) : OwnerControllerBase
 {
     /// <summary>Kicks an online player with an optional message shown to that player.</summary>
     [HttpPost("players/kick")]
@@ -109,14 +108,4 @@ public sealed class ServerAdministrationController(IServerAdministrationService 
         [FromQuery] int lines = 200,
         CancellationToken cancellationToken = default) =>
         RunAsync(userId => administration.GetLogAsync(userId, serverId, lines, cancellationToken));
-
-    private async Task<ActionResult<T>> RunAsync<T>(Func<Guid, Task<T>> action)
-    {
-        if (User.GetUserId() is not { } userId)
-        {
-            return Unauthorized();
-        }
-
-        return Ok(await action(userId));
-    }
 }

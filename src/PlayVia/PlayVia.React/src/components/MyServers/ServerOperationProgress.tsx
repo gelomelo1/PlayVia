@@ -2,6 +2,8 @@ import type {
   ServerOperationProgressDto,
   ServerOperationStepState,
 } from '../../api/generated/models'
+import { useNow } from '../../hooks/use-now'
+import { formatDuration } from '../../utils/format'
 
 const STEP_STYLES: Record<
   ServerOperationStepState,
@@ -44,6 +46,17 @@ export function ServerOperationProgress({
   const completed = operation.steps.filter(
     (step) => step.state === 'completed',
   ).length
+  // A warned stop or restart runs at a time the backend scheduled.
+  const scheduled = operation.scheduledFor
+    ? new Date(operation.scheduledFor)
+    : null
+  const now = useNow(scheduled !== null)
+  const notes = operation.notes ?? []
+  // The end of the server log when the game stopped by itself while starting.
+  const log = operation.issues.filter((issue) => issue.code === 'server_log')
+  const problems = operation.issues.filter(
+    (issue) => issue.code !== 'server_log',
+  )
 
   return (
     <div
@@ -68,6 +81,23 @@ export function ServerOperationProgress({
           </span>
         )}
       </div>
+
+      {scheduled && (
+        <p className="mt-1 text-xs text-status-starting" role="timer">
+          Scheduled for{' '}
+          {scheduled.toLocaleTimeString(undefined, { timeStyle: 'short' })} (
+          {formatDuration((scheduled.getTime() - now) / 1000)} left). Players
+          are being warned; you can cancel until then.
+        </p>
+      )}
+
+      {notes.length > 0 && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-status-starting">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
 
       {!failed && operation.steps.length > 0 && (
         <div
@@ -106,12 +136,20 @@ export function ServerOperationProgress({
               )
             })}
           </ol>
-          {operation.issues.length > 0 && (
+          {problems.length > 0 && (
             <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-status-error">
-              {operation.issues.map((issue, index) => (
+              {problems.map((issue, index) => (
                 <li key={`${issue.code}-${index}`}>{issue.message}</li>
               ))}
             </ul>
+          )}
+          {log.length > 0 && (
+            <pre
+              className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-[#0b0f14] p-2 font-mono text-[11px] leading-relaxed text-[#e6edf3]"
+              aria-label="The last lines of the server log"
+            >
+              {log.map((issue) => issue.message).join('\n')}
+            </pre>
           )}
           {failed && operation.errorCode && (
             <p className="mt-2 font-mono text-[11px] text-muted-foreground">

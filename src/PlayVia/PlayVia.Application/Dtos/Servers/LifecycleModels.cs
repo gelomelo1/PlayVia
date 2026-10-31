@@ -66,7 +66,8 @@ public sealed record ServerOperationExecution(
     string PayloadJson = "{}",
     long ConfigurationRevision = 1,
     string? AdapterConfigurationJson = null,
-    IReadOnlyList<string>? VerifiedFeatures = null);
+    IReadOnlyList<string>? VerifiedFeatures = null,
+    DateTimeOffset? MaintenanceSince = null);
 
 public sealed record ServerOperationFailure(
     ServerOperationStage Stage,
@@ -90,7 +91,9 @@ public sealed record ServerOperationEntry(
     DateTimeOffset? UpdatedAt,
     DateTimeOffset? CompletedAt,
     string PayloadJson = "{}",
-    DateTimeOffset? CancellationRequestedAt = null);
+    DateTimeOffset? CancellationRequestedAt = null,
+    DateTimeOffset? ScheduledFor = null,
+    string? ResultJson = null);
 
 public sealed record ServerCardEntry(
     Guid Id,
@@ -110,7 +113,8 @@ public sealed record ServerCardEntry(
     DateTimeOffset? DeletedAt,
     string? MonitoringConfigurationJson,
     DateTimeOffset CreatedAt,
-    ServerOperationEntry? LatestOperation);
+    ServerOperationEntry? LatestOperation,
+    DateTimeOffset? MaintenanceSince = null);
 
 public sealed record SaveDraftCommand(
     Guid ServerDefinitionVersionId,

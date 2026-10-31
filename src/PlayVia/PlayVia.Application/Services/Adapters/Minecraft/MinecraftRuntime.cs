@@ -15,6 +15,20 @@ public enum MinecraftDistribution
     NeoForge = 6
 }
 
+// What decides an entry (motd, level-name) of the itzg image's server.properties.
+public enum MinecraftPropertySource
+{
+    // The package leaves it alone: the image keeps the file's value on every
+    // start (it writes a default only when it creates the file).
+    File = 0,
+    // A fixed environment variable (MOTD, LEVEL), written on every start.
+    Environment = 1,
+    // An environment variable set from a configuration field.
+    Configurable = 2,
+    // CUSTOM_SERVER_PROPERTIES or SERVER_PROPERTIES change the file or its location.
+    Custom = 3
+}
+
 // A Minecraft release number. Snapshots and other labels are not comparable
 // and therefore never satisfy a minimum-version requirement.
 public readonly partial record struct MinecraftVersion(int Major, int Minor, int Patch) : IComparable<MinecraftVersion>
@@ -74,7 +88,12 @@ public sealed record MinecraftRuntime(
     bool HasSlpMonitor,
     MinecraftLayout? Layout,
     // Why the distribution and version could not be verified, if they could not.
-    string? UnverifiedReason)
+    string? UnverifiedReason,
+    // Null for configurations verified before the MOTD feature existed.
+    MinecraftPropertySource? MotdSource = null,
+    // What decides level-name (the active world folder); null for
+    // configurations verified before PlayVia kept world names.
+    MinecraftPropertySource? LevelSource = null)
 {
     public const string RconCliConsole = "rcon-cli";
 

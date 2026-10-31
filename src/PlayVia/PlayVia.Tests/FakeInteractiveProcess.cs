@@ -5,12 +5,14 @@ using PlayVia.Application.Interfaces;
 namespace PlayVia.Tests;
 
 // A scripted long-running process: tests emit output, observe input and end it.
-internal sealed class FakeInteractiveProcess : IInteractiveProcess
+// As a terminal process it also records the window sizes it was given.
+internal sealed class FakeInteractiveProcess : ITerminalProcess
 {
     private readonly Channel<ProcessOutput> output = Channel.CreateUnbounded<ProcessOutput>();
     private readonly TaskCompletionSource<int> exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public List<string> Inputs { get; } = [];
+    public List<TerminalSize> Sizes { get; } = [];
 
     // Writes "$ " prompts and echoes input like an interactive shell would.
     public Func<string, string?>? Respond { get; set; }
@@ -49,6 +51,17 @@ internal sealed class FakeInteractiveProcess : IInteractiveProcess
             Emit(response);
         }
 
+        return Task.CompletedTask;
+    }
+
+    public Task ResizeAsync(TerminalSize size, CancellationToken cancellationToken)
+    {
+        if (exited.Task.IsCompleted)
+        {
+            throw new InvalidOperationException("The process has exited.");
+        }
+
+        Sizes.Add(size);
         return Task.CompletedTask;
     }
 

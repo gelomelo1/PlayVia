@@ -4,16 +4,22 @@ import {
   useGetApiMyServersServerIdConfiguration,
   usePutApiMyServersServerIdConfiguration,
 } from '../../api/generated/server-management/server-management'
-import type { BackupDecision } from '../../api/generated/models'
+import type {
+  BackupDecision,
+  ServerDetailsDto,
+  ServerRestartOptions,
+} from '../../api/generated/models'
 import { mapConfigurationFields } from '../../contexts/create-server-wizard-context'
-import type { DetailsNotice } from '../../pages/MyServersDetailsPage'
+import type { DetailsNotice } from '../../types/server-details'
 import type { ConfigField } from '../../types/config-field'
+import { useRestartChoice } from '../../hooks/use-restart-choice'
 import { createIdempotencyKey, getApiProblem } from '../../utils/api-problem'
 import { validateConfigField } from '../../utils/config-field-validation'
 import { invalidateServerQueries } from '../../utils/server-queries'
 import ConfigurationField from '../Common/ConfigurationField'
 import { BackupDecisionDialog } from './BackupDecisionDialog'
 import { FeatureNotice } from './FeatureNotice'
+import { ShutdownDialog } from './ShutdownDialog'
 
 /**
  * The Config tab: the definition version's declared configuration fields and
@@ -21,15 +27,17 @@ import { FeatureNotice } from './FeatureNotice'
  * game (whitelist, operators, mods...) are under Management, Managed Config.
  */
 export function MyServersConfigSection({
-  serverId,
+  details,
   busy,
   onNotice,
 }: {
-  serverId: string
+  details: ServerDetailsDto
   busy: boolean
   onNotice: (notice: DetailsNotice) => void
 }) {
+  const serverId = details.server.id
   const queryClient = useQueryClient()
+  const restart = useRestartChoice()
   const configuration = useGetApiMyServersServerIdConfiguration(serverId, {
     query: { staleTime: 0, retry: false },
   })
@@ -54,9 +62,11 @@ export function MyServersConfigSection({
   const dirty = Object.keys(edits).length > 0
   const available = data?.feature.availability === 'available'
 
-  const submit = async (backup: BackupDecision) => {
+  const submit = async (
+    backup: BackupDecision,
+    restartOptions: ServerRestartOptions | undefined,
+  ) => {
     if (!data) return
-    setConfirming(false)
     try {
       await save.mutateAsync({
         serverId,
@@ -67,6 +77,7 @@ export function MyServersConfigSection({
           expectedRevision: data.revision,
           backup,
           idempotencyKey: createIdempotencyKey(),
+          restart: restartOptions,
         },
       })
       setEdits({})
@@ -199,8 +210,24 @@ export function MyServersConfigSection({
         consequences="The server is stopped if it is running, its container is recreated with the new values and it is started again. Your world and other files in its persistent storage are kept, but the image may rewrite configuration files from the new values."
         confirmLabel="Save and apply"
         busy={save.isPending}
-        onConfirm={(backup) => void submit(backup)}
+        onConfirm={(backup) => {
+          setConfirming(false)
+          restart.request(
+            details.server.runtimeState === 'running',
+            'The server is running, so it is restarted with the new configuration. Choose how.',
+            (restartOptions) => void submit(backup, restartOptions),
+          )
+        }}
         onClose={() => setConfirming(false)}
+      />
+      <ShutdownDialog
+        kind={restart.pending ? 'restart' : null}
+        serverName={details.server.name}
+        actions={details.actions}
+        purpose={restart.pending?.purpose}
+        busy={save.isPending}
+        onConfirm={restart.confirm}
+        onClose={restart.close}
       />
     </div>
   )

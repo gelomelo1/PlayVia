@@ -18,6 +18,8 @@ interface MyServersHeaderSectionProps {
   onStart: () => void
   onStop: () => void
   onRestart: () => void
+  onStartMaintenance: () => void
+  onStopMaintenance: () => void
   onCancelOperation: (operationId: string) => void
 }
 
@@ -32,10 +34,16 @@ export function MyServersHeaderSection({
   onStart,
   onStop,
   onRestart,
+  onStartMaintenance,
+  onStopMaintenance,
   onCancelOperation,
 }: MyServersHeaderSectionProps) {
   const { server, definition, actions } = details
-  const operation = server.currentOperation ?? server.lastFailedOperation
+  const operation =
+    server.currentOperation ??
+    server.lastFailedOperation ??
+    server.lastNotedOperation ??
+    null
   const working = server.currentOperation !== null || busy
   const interval = usePreferencesStore(
     (state) => state.serverRefreshIntervalSeconds,
@@ -88,6 +96,14 @@ export function MyServersHeaderSection({
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <StatusBadge status={server.status} />
+              {server.maintenanceSince && (
+                <span
+                  className="rounded border border-status-starting/40 bg-status-starting/10 px-1.5 py-0.5 text-xs font-medium text-status-starting"
+                  title="The container runs with the server's files but without the game."
+                >
+                  Maintenance mode
+                </span>
+              )}
               <HostingModeBadge hostingMode={server.hostingMode} />
               <span
                 className={`rounded border px-1.5 py-0.5 text-xs font-medium ${
@@ -103,6 +119,27 @@ export function MyServersHeaderSection({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {actions.canStartMaintenance && (
+              <button
+                type="button"
+                disabled={working}
+                onClick={onStartMaintenance}
+                title="Start the container without the game, to repair the server in the terminal or the file manager."
+                className="rounded-md border border-border bg-secondary/70 px-2.5 py-1 text-xs font-medium text-secondary-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Maintenance…
+              </button>
+            )}
+            {actions.canStopMaintenance && (
+              <button
+                type="button"
+                disabled={working}
+                onClick={onStopMaintenance}
+                className="rounded-md border border-status-starting/40 bg-status-starting/10 px-2.5 py-1 text-xs font-medium text-status-starting hover:bg-status-starting/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                End maintenance
+              </button>
+            )}
             {actions.canStart && (
               <button
                 type="button"

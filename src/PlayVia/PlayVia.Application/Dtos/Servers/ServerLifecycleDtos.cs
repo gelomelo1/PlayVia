@@ -78,4 +78,9 @@ public sealed record ServerOperationProgressDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? StartedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    // When a warned stop or restart executes (set while players are warned).
+    DateTimeOffset? ScheduledFor = null,
+    // What the operation reported when it finished, for example warnings
+    // that could not be delivered or a shutdown that had to be forced.
+    IReadOnlyList<string>? Notes = null);

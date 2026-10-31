@@ -44,8 +44,13 @@ public static class AdapterCatalog
     // Number 10 (the former container-cli feature) is retired and never reused.
     private static Guid FeatureId(int number) => Guid.Parse($"019a2a00-0000-7000-8000-0000000001{number:D2}");
 
-    private const string Console =
-        "The rcon-cli console of the itzg/minecraft-server image (RCON must not be disabled).";
+    // RCON stays inside the container: the image generates its password and
+    // its rcon-cli uses it; PlayVia never stores or transmits it.
+    private const string Rcon =
+        "RCON to be enabled and configured for this server: PlayVia uses the rcon-cli RCON console of the " +
+        "itzg/minecraft-server image, so ENABLE_RCON must not be false.";
+
+    private const string Console = "Requires " + Rcon;
 
     public static readonly AdapterCatalogEntry Minecraft = new(
         MinecraftId,
@@ -67,20 +72,20 @@ public static class AdapterCatalog
             new(FeatureId(3), FeatureKeys.Tps, "Server TPS",
                 "Ticks per second, derived from the /tick query target rate and average tick time.",
                 FeatureCategory.Metrics, FeatureKind.Query, 30, RegistryStatus.Available,
-                "Minecraft 1.20.3 or newer (the /tick command) and " + Console, "ticks/s"),
+                Console + " Minecraft 1.20.3 or newer (the /tick command).", "ticks/s"),
             new(FeatureId(4), FeatureKeys.Mspt, "Server MSPT",
                 "Average milliseconds per tick reported by /tick query.",
                 FeatureCategory.Metrics, FeatureKind.Query, 40, RegistryStatus.Available,
-                "Minecraft 1.20.3 or newer (the /tick command) and " + Console, "ms"),
+                Console + " Minecraft 1.20.3 or newer (the /tick command).", "ms"),
             new(FeatureId(6), FeatureKeys.LoadedEntities, "Loaded entities",
-                "Number of entities in loaded chunks, counted with /execute if entity @e.",
+                "Number of entities in loaded chunks of all worlds, counted with /execute if entity @e.",
                 FeatureCategory.Metrics, FeatureKind.Query, 50, RegistryStatus.Available,
-                "Minecraft 1.13 or newer (the /execute command) and " + Console, "entities"),
+                "Loaded entities requires " + Rcon + " Minecraft 1.13 or newer (the /execute command).", "entities"),
             new(FeatureId(5), FeatureKeys.LoadedChunks, "Loaded chunks",
-                "Number of chunks currently loaded.",
-                FeatureCategory.Metrics, FeatureKind.Query, 60, RegistryStatus.ComingSoon,
-                "Minecraft commands do not report loaded chunks. A server-side metrics integration is required " +
-                "and PlayVia does not provide one yet.", "chunks"),
+                "Number of chunks currently loaded in all worlds, reported by /paper chunkinfo.",
+                FeatureCategory.Metrics, FeatureKind.Query, 60, RegistryStatus.Available,
+                "Loaded chunks requires " + Rcon + " Only Paper reports loaded chunks (/paper chunkinfo, verified on Paper " +
+                "26.x); Vanilla, Fabric, Quilt, Forge and NeoForge have no command for it, and Purpur is not verified.", "chunks"),
             new(FeatureId(7), FeatureKeys.PlayerHistory, "Player count history",
                 "Player counts recorded periodically by PlayVia while the server runs.",
                 FeatureCategory.Metrics, FeatureKind.Query, 70, RegistryStatus.Available,
@@ -102,8 +107,9 @@ public static class AdapterCatalog
             new(FeatureId(17), FeatureKeys.Motd, "Message of the day",
                 "Changes the message shown in the multiplayer server list.",
                 FeatureCategory.Configuration, FeatureKind.Management, 230, RegistryStatus.Available,
-                "Minecraft has no console command that changes the MOTD of a running server, so the Minecraft " +
-                "adapter does not implement it. Change it on the Config tab if the server definition exposes it."),
+                "server.properties in the itzg/minecraft-server image's data volume, and a package that does not set MOTD " +
+                "(or CUSTOM_SERVER_PROPERTIES) in the environment. Minecraft has no command that changes the MOTD of a " +
+                "running server, so only the motd entry of server.properties is changed and the server is restarted."),
             new(FeatureId(18), FeatureKeys.ServerLogs, "Server log",
                 "Shows the latest lines of the game server's log.",
                 FeatureCategory.Administration, FeatureKind.Management, 240, RegistryStatus.Available,

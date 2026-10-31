@@ -50,6 +50,12 @@ public sealed class DatabaseServerOperationProgressReporter(
             },
             cancellationToken);
 
+    public Task ReportScheduleAsync(
+        Guid operationId,
+        DateTimeOffset? scheduledFor,
+        CancellationToken cancellationToken) =>
+        UpdateAsync(operationId, operation => operation.ScheduledFor = scheduledFor, cancellationToken);
+
     public Task ReportFailedAsync(
         Guid operationId,
         ServerOperationFailure failure,

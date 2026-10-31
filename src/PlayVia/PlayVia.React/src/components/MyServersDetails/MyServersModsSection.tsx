@@ -1,23 +1,26 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import {
+  postApiMyServersServerIdModsActivate,
+  postApiMyServersServerIdModsDeactivate,
+  postApiMyServersServerIdModsDelete,
+  postApiMyServersServerIdModsUploads,
   useGetApiMyServersServerIdMods,
-  usePostApiMyServersServerIdModsActivate,
-  usePostApiMyServersServerIdModsDeactivate,
-  usePostApiMyServersServerIdModsUploads,
 } from '../../api/generated/server-management/server-management'
 import type {
   ServerContentItemDto,
   ServerDetailsDto,
 } from '../../api/generated/models'
-import type { DetailsNotice } from '../../pages/MyServersDetailsPage'
+import { startContentTask } from '../../contexts/content-tasks-store'
+import { useContentTask } from '../../hooks/use-content-task'
 import { createIdempotencyKey } from '../../utils/api-problem'
 import { formatBytes, formatDateTime } from '../../utils/format'
-import { invalidateServerQueries } from '../../utils/server-queries'
+import { useRestartChoice } from '../../hooks/use-restart-choice'
 import { BackupDecisionDialog } from './BackupDecisionDialog'
+import { ContentTaskStatus } from './ContentTaskStatus'
+import { DeleteStagedDialog } from './DeleteStagedDialog'
 import { ContentUploadForm } from './ContentUploadForm'
-import { describeProblem } from '../../utils/server-content'
 import { FeatureNotice } from './FeatureNotice'
+import { ShutdownDialog } from './ShutdownDialog'
 
 type Change = { name: string; activate: boolean }
 
@@ -28,6 +31,7 @@ function ModList({
   actionLabel,
   disabled,
   onAction,
+  onDelete,
 }: {
   title: string
   items: ServerContentItemDto[]
@@ -35,6 +39,8 @@ function ModList({
   actionLabel: string
   disabled: boolean
   onAction: (name: string) => void
+  /** Staged items can be deleted. */
+  onDelete?: (name: string) => void
 }) {
   return (
     <div className="rounded-lg border border-border bg-card p-4">
@@ -69,6 +75,17 @@ function ModList({
               >
                 {actionLabel}
               </button>
+              {onDelete && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onDelete(item.name)}
+                  aria-label={`Delete ${item.name}`}
+                  className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-400 hover:bg-red-500/20 disabled:opacity-50"
+                >
+                  Delete…
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -79,42 +96,20 @@ function ModList({
 
 export function MyServersModsSection({
   details,
-  onNotice,
 }: {
   details: ServerDetailsDto
-  onNotice: (notice: DetailsNotice) => void
 }) {
   const serverId = details.server.id
-  const queryClient = useQueryClient()
   const mods = useGetApiMyServersServerIdMods(serverId, {
     query: { staleTime: 0, retry: false },
   })
-  const upload = usePostApiMyServersServerIdModsUploads()
-  const activate = usePostApiMyServersServerIdModsActivate()
-  const deactivate = usePostApiMyServersServerIdModsDeactivate()
+  const content = useContentTask(serverId)
   const [change, setChange] = useState<Change | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const restart = useRestartChoice()
   const data = mods.data
   const available = data?.feature.availability === 'available'
-  const busy =
-    details.server.currentOperation !== null ||
-    upload.isPending ||
-    activate.isPending ||
-    deactivate.isPending
-
-  const run = async (
-    action: () => Promise<unknown>,
-    success: string,
-    failure: string,
-  ) => {
-    try {
-      await action()
-      onNotice({ tone: 'success', message: success })
-    } catch (error) {
-      onNotice({ tone: 'error', message: describeProblem(error, failure) })
-    } finally {
-      await invalidateServerQueries(queryClient, serverId)
-    }
-  }
+  const busy = details.server.currentOperation !== null || content.active
 
   if (mods.isPending) {
     return (
@@ -139,6 +134,7 @@ export function MyServersModsSection({
       {data.listingError && (
         <p className="text-sm text-status-error">{data.listingError}</p>
       )}
+      <ContentTaskStatus serverId={serverId} kind="mods" />
       {available && (
         <p className="text-xs text-muted-foreground">
           Uploads are staged in{' '}
@@ -164,6 +160,7 @@ export function MyServersModsSection({
           actionLabel="Activate…"
           disabled={!available || busy}
           onAction={(name) => setChange({ name, activate: true })}
+          onDelete={setDeleting}
         />
       </div>
       <div className="rounded-lg border border-border bg-card p-4">
@@ -171,23 +168,28 @@ export function MyServersModsSection({
           label="Upload mods (a ZIP of .jar files)"
           limits={data.limits}
           disabled={!available}
-          busy={upload.isPending}
+          busy={busy}
           onUpload={(file) =>
-            run(
-              async () => {
-                const accepted = await upload.mutateAsync({
+            startContentTask(serverId, {
+              kind: 'mods',
+              title: `Uploading ${file.name}`,
+              fileName: file.name,
+              successMessage: `The mods in ${file.name} were uploaded, validated and staged. Activate them to load them.`,
+              failure: 'The upload was rejected.',
+              send: ({ signal, onUploadProgress }) =>
+                postApiMyServersServerIdModsUploads(
                   serverId,
-                  data: { file },
-                })
-                const notes = accepted.notes.join(' ')
-                onNotice({
-                  tone: 'success',
-                  message: `${accepted.files.map((item) => item.details ?? item.name).join(', ')} validated; staging started. ${notes}`,
-                })
-              },
-              'The mods were validated and are being staged.',
-              'The upload was rejected',
-            )
+                  { file },
+                  { onUploadProgress },
+                  signal,
+                ).then((accepted) => ({
+                  operationId: accepted.operation.operationId,
+                  notes: [
+                    `Validated: ${accepted.files.map((item) => item.details ?? item.name).join(', ')}.`,
+                    ...accepted.notes,
+                  ],
+                })),
+            })
           }
         />
       </div>
@@ -210,21 +212,67 @@ export function MyServersModsSection({
         onConfirm={(backup) => {
           if (!change) return
           setChange(null)
-          const data = {
-            fileName: change.name,
-            backup,
-            idempotencyKey: createIdempotencyKey(),
-          }
-          void run(
-            () =>
-              (change.activate ? activate : deactivate).mutateAsync({
-                serverId,
-                data,
-              }),
-            `The ${change.activate ? 'activation' : 'deactivation'} of ${change.name} was accepted; its progress is shown above.`,
-            'The change was rejected',
+          restart.request(
+            details.server.runtimeState === 'running',
+            `The server is running, so it is restarted to ${change.activate ? 'load' : 'unload'} ${change.name}. Choose how.`,
+            (restartOptions) => {
+              const request = {
+                fileName: change.name,
+                backup,
+                idempotencyKey: createIdempotencyKey(),
+                restart: restartOptions,
+              }
+              const send = change.activate
+                ? postApiMyServersServerIdModsActivate
+                : postApiMyServersServerIdModsDeactivate
+              startContentTask(serverId, {
+                kind: 'mods',
+                title: `${change.activate ? 'Activating' : 'Deactivating'} ${change.name}`,
+                successMessage: change.activate
+                  ? `${change.name} is now an active mod.`
+                  : `${change.name} was moved back to the staging folder.`,
+                failure: 'The change was rejected.',
+                send: ({ signal }) =>
+                  send(serverId, request, undefined, signal),
+              })
+            },
           )
         }}
+      />
+      <DeleteStagedDialog
+        name={deleting}
+        what="mod"
+        busy={busy}
+        onClose={() => setDeleting(null)}
+        onConfirm={(name) => {
+          setDeleting(null)
+          startContentTask(serverId, {
+            kind: 'mods',
+            title: `Deleting ${name}`,
+            successMessage: `${name} was deleted from the staging folder.`,
+            failure: 'The mod could not be deleted.',
+            send: ({ signal }) =>
+              postApiMyServersServerIdModsDelete(
+                serverId,
+                {
+                  name,
+                  confirmDelete: true,
+                  idempotencyKey: createIdempotencyKey(),
+                },
+                undefined,
+                signal,
+              ),
+          })
+        }}
+      />
+      <ShutdownDialog
+        kind={restart.pending ? 'restart' : null}
+        serverName={details.server.name}
+        actions={details.actions}
+        purpose={restart.pending?.purpose}
+        busy={busy}
+        onConfirm={restart.confirm}
+        onClose={restart.close}
       />
     </div>
   )

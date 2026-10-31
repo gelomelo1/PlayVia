@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.Mvc;
 using PlayVia.Application.Exceptions;
 
 namespace PlayVia.Api.Middleware;
 
 // Translates expected server, draft and operation rejections into problem
-// details with a stable errorCode and safe issues.
+// details with a stable errorCode and safe issues. Controllers derived from
+// OwnerControllerBase answer these themselves; this handler covers any other
+// path that lets one escape.
 internal sealed class ServerRequestExceptionHandler(
     ILogger<ServerRequestExceptionHandler> logger) : IExceptionHandler
 {
@@ -19,39 +20,9 @@ internal sealed class ServerRequestExceptionHandler(
             return false;
         }
 
-        var statusCode = requestException.Kind switch
-        {
-            ServerRequestFailureKind.NotFound => StatusCodes.Status404NotFound,
-            ServerRequestFailureKind.Conflict => StatusCodes.Status409Conflict,
-            ServerRequestFailureKind.Unavailable => StatusCodes.Status503ServiceUnavailable,
-            _ => StatusCodes.Status400BadRequest
-        };
-        logger.LogInformation(
-            "Server request rejected with {ErrorCode} ({StatusCode}).",
-            requestException.ErrorCode,
-            statusCode);
-
-        httpContext.Response.StatusCode = statusCode;
-        await httpContext.Response.WriteAsJsonAsync(
-            new ProblemDetails
-            {
-                Status = statusCode,
-                Title = requestException.Kind switch
-                {
-                    ServerRequestFailureKind.NotFound => "Not found",
-                    ServerRequestFailureKind.Conflict => "Conflicting request",
-                    ServerRequestFailureKind.Unavailable => "Temporarily unavailable",
-                    _ => "Invalid request"
-                },
-                Detail = requestException.Message,
-                Instance = httpContext.Request.Path,
-                Extensions =
-                {
-                    ["errorCode"] = requestException.ErrorCode,
-                    ["issues"] = requestException.Issues
-                }
-            },
-            cancellationToken);
+        var problem = ServerRequestProblems.Create(requestException, httpContext, logger);
+        httpContext.Response.StatusCode = problem.Status!.Value;
+        await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
         return true;
     }
 }

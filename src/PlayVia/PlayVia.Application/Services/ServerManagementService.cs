@@ -19,6 +19,8 @@ public sealed class ServerManagementService(
     IServerManagementRepository repository,
     IServerLifecycleService lifecycle,
     IServerLifecycleRepository lifecycleRepository,
+    IMyServersRepository servers,
+    IServerUploadStore uploads,
     ServerCapabilityEvaluator capabilities,
     IDeploymentStrategyResolver strategies,
     IGameAdapterRegistry adapters,
@@ -63,6 +65,7 @@ public sealed class ServerManagementService(
         var cancellable = current is not null && current.CancellationRequestedAt is null &&
             (current.Status == ServerOperationStatus.Pending ||
              current.Status == ServerOperationStatus.Running && current.Stage == ServerOperationStage.WarningPlayers);
+        var runtimeAccess = capabilities.EvaluateRuntime(context, requiresRunning: false).Availability == FeatureAvailability.Available;
         var declaredVersion = context.Adapter is { } registered && context.AdapterConfigurationJson is { } json
             ? adapters.Find(registered.Key)?.GetDeclaredGameVersion(json)
             : null;
@@ -85,7 +88,8 @@ public sealed class ServerManagementService(
             ServerHostingMappings.Connection(card.HostingMode, server.Status, Readiness(context), snapshot.Container),
             ServerHostingMappings.Describe(card.HostingMode, context.HostingProviderName),
             features,
-            capabilities.EvaluateRuntime(context, requiresRunning: true),
+            capabilities.EvaluateRuntime(context, requiresRunning: true, allowMaintenance: true),
+            capabilities.EvaluateRuntime(context, requiresRunning: false),
             capabilities.EvaluateRuntime(context, requiresRunning: false),
             new ServerManagementActionsDto(
                 server.Actions.CanStart,
@@ -98,7 +102,13 @@ public sealed class ServerManagementService(
                 graceful
                     ? null
                     : "PlayVia has not verified that this server saves its data when it is stopped gracefully. " +
-                      "A graceful stop still sends a normal stop signal and waits before forcing the container to stop."),
+                      "A graceful stop still sends a normal stop signal and waits before forcing the container to stop.",
+                (int)options.ShutdownWarningDuration.TotalSeconds,
+                (int)options.GracefulStopTimeout.TotalSeconds,
+                countdown ? ServerRestartValidation.MaxWarningMessageLength : 0,
+                // Maintenance needs runtime access (the terminal), not a running game.
+                server.Actions.CanStartMaintenance && runtimeAccess,
+                server.Actions.CanStopMaintenance),
             context.ConfigurationRevision,
             card.RunningSince,
             now);
@@ -390,6 +400,8 @@ public sealed class ServerManagementService(
                 issues);
         }
 
+        var restart = request.Restart ?? new ServerRestartOptions();
+        ServerRestartValidation.Require(context, restart, capabilities, adapters);
         var serialized = ServerRequestValidator.SerializeConfiguration(configuration);
         return await lifecycle.AcceptAsync(
             new ServerOperationCommand(
@@ -400,7 +412,10 @@ public sealed class ServerManagementService(
                 new ServerOperationPayload
                 {
                     Backup = request.Backup.BackupRequested,
-                    Configuration = JsonDocument.Parse(serialized).RootElement.Clone()
+                    Configuration = JsonDocument.Parse(serialized).RootElement.Clone(),
+                    Mode = restart.Mode,
+                    WarnPlayers = restart.WarnPlayers,
+                    WarningMessage = restart.WarningMessage?.Trim() is { Length: > 0 } message ? message : null
                 }.Serialize(),
                 new ConfigurationChange(serialized, request.ExpectedRevision)),
             cancellationToken);
@@ -425,16 +440,7 @@ public sealed class ServerManagementService(
         }
 
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
-        if (request.WarnPlayers)
-        {
-            if (request.Mode != ShutdownMode.Graceful)
-            {
-                throw Invalid("countdown_requires_graceful", "A countdown is only available for a graceful shutdown.", "warnPlayers");
-            }
-
-            capabilities.Require(context, FeatureKeys.GracefulShutdown);
-            capabilities.Require(context, FeatureKeys.GameCommands);
-        }
+        ServerRestartValidation.Require(context, request.Options, capabilities, adapters);
 
         return await lifecycle.AcceptAsync(
             new ServerOperationCommand(
@@ -442,7 +448,12 @@ public sealed class ServerManagementService(
                 serverId,
                 type,
                 request.IdempotencyKey,
-                new ServerOperationPayload { Mode = request.Mode, WarnPlayers = request.WarnPlayers }.Serialize()),
+                new ServerOperationPayload
+                {
+                    Mode = request.Mode,
+                    WarnPlayers = request.WarnPlayers,
+                    WarningMessage = request.WarningMessage?.Trim() is { Length: > 0 } message ? message : null
+                }.Serialize()),
             cancellationToken);
     }
 
@@ -450,8 +461,38 @@ public sealed class ServerManagementService(
         Guid ownerUserId,
         Guid serverId,
         Guid operationId,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken)
+    {
         await lifecycleRepository.RequestCancellationAsync(ownerUserId, serverId, operationId, cancellationToken);
+
+        // A cancelled pending operation never runs, so the validated upload it
+        // would have staged is removed now instead of being left behind.
+        if (await servers.GetOperationAsync(ownerUserId, serverId, operationId, cancellationToken) is
+                { Status: ServerOperationStatus.Cancelled } operation &&
+            ServerOperationPayload.Parse(operation.PayloadJson).UploadId is { } uploadId)
+        {
+            await uploads.DeleteAsync(uploadId, CancellationToken.None);
+        }
+    }
+
+    public async Task<ServerOperationAcceptedDto> RequestMaintenanceAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        ServerOperationType type,
+        string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        if (type is not (ServerOperationType.StartMaintenance or ServerOperationType.StopMaintenance))
+        {
+            throw new ArgumentOutOfRangeException(nameof(type));
+        }
+
+        var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
+        capabilities.RequireRuntime(context, requiresRunning: false, "Maintenance mode");
+        logger.LogInformation("User {UserId} requested {Operation} for server {ServerId}.", ownerUserId, type, serverId);
+        return await lifecycle.AcceptAsync(
+            new ServerOperationCommand(ownerUserId, serverId, type, idempotencyKey), cancellationToken);
+    }
 
     public async Task<ServerBackupsDto> GetBackupsAsync(
         Guid ownerUserId,
@@ -517,7 +558,8 @@ public sealed class ServerManagementService(
             new ServerRuntimeReference(card.Id, card.HostingMode, card.RuntimeId, Readiness(context)),
             service,
             options,
-            logger);
+            logger,
+            adapter);
     }
 
     private static ServerFeatureDto? Find(IReadOnlyList<ServerFeatureDto> features, string key) =>

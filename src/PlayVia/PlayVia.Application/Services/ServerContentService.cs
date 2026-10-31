@@ -4,6 +4,7 @@ using PlayVia.Application.Dtos.Servers;
 using PlayVia.Application.Dtos.VersionUploads;
 using PlayVia.Application.Exceptions;
 using PlayVia.Application.Interfaces;
+using PlayVia.Application.Validations;
 using PlayVia.Application.Services.Adapters;
 using PlayVia.Domain.Enums;
 using PlayVia.Domain.Validations;
@@ -94,6 +95,8 @@ public sealed class ServerContentService(
 
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
         capabilities.Require(context, FeatureKeys.ModManagement);
+        var restart = request.Restart ?? new ServerRestartOptions();
+        ServerRestartValidation.Require(context, restart, capabilities, adapters);
         return await lifecycle.AcceptAsync(
             new ServerOperationCommand(
                 ownerUserId,
@@ -104,7 +107,10 @@ public sealed class ServerContentService(
                 {
                     Action = activate ? ContentAction.Activate : ContentAction.Deactivate,
                     Name = request.FileName,
-                    Backup = request.Backup.BackupRequested
+                    Backup = request.Backup.BackupRequested,
+                    Mode = restart.Mode,
+                    WarnPlayers = restart.WarnPlayers,
+                    WarningMessage = restart.WarningMessage?.Trim() is { Length: > 0 } message ? message : null
                 }.Serialize()),
             cancellationToken);
     }
@@ -114,10 +120,22 @@ public sealed class ServerContentService(
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
         var feature = capabilities.Evaluate(context, FeatureKeys.WorldManagement);
         var layout = Layout(context);
-        var empty = new ServerWorldsDto(feature, layout?.ActiveWorld, [], Limits(limits.Worlds), null);
+        var empty = new ServerWorldsDto(
+            feature, layout?.ActiveWorld, [], Limits(limits.Worlds), null, layout?.WorldNameFile is not null);
         if (feature.Availability != FeatureAvailability.Available || layout?.StagedWorldsDirectory is null)
         {
             return empty;
+        }
+
+        string? activeWorld;
+        try
+        {
+            activeWorld = await ActiveWorldAsync(context, layout, cancellationToken);
+        }
+        catch (IOException exception)
+        {
+            logger.LogInformation(exception, "The active world of server {ServerId} could not be read.", serverId);
+            return empty with { ActiveWorld = null, ListingError = "The server's configuration file could not be read. Try again in a moment." };
         }
 
         try
@@ -126,9 +144,10 @@ public sealed class ServerContentService(
                 context, layout, ContainerFileCommands.ListWorlds(layout.DataDirectory, layout.StagedWorldsDirectory), ContainerFileCommands.ParseWorlds, cancellationToken);
             return empty with
             {
+                ActiveWorld = activeWorld,
                 Worlds = worlds
                     .Where(item => item.Directory == layout.StagedWorldsDirectory ||
-                                   item.Directory == layout.DataDirectory && item.Name == layout.ActiveWorld)
+                                   item.Directory == layout.DataDirectory && item.Name == activeWorld)
                     .OrderByDescending(item => item.Directory == layout.DataDirectory)
                     .ThenBy(item => item.Name, StringComparer.Ordinal)
                     .Select(item => new ServerWorldDto(item.Name, item.Directory == layout.DataDirectory, item.ModifiedAt))
@@ -138,7 +157,7 @@ public sealed class ServerContentService(
         catch (DeploymentException exception)
         {
             logger.LogInformation(exception, "Worlds of server {ServerId} could not be listed.", serverId);
-            return empty with { ListingError = ListingError(exception, "world folders") };
+            return empty with { ActiveWorld = activeWorld, ListingError = ListingError(exception, "world folders") };
         }
     }
 
@@ -161,7 +180,9 @@ public sealed class ServerContentService(
         capabilities.Require(context, FeatureKeys.WorldManagement);
         RequireIdle(context);
         var adapter = ContentAdapter(context);
-        if (Layout(context)?.ActiveWorld == name)
+        // Where worlds keep their names the operation compares with the
+        // configured active world before it stages anything.
+        if (Layout(context) is { WorldNameFile: null, ActiveWorld: { } fixedName } && fixedName == name)
         {
             throw Invalid("world_exists", "A world with this name is already the active world.", "name");
         }
@@ -190,6 +211,22 @@ public sealed class ServerContentService(
             throw Invalid("world_invalid_name", "The world name is invalid.", "name");
         }
 
+        if (request.PreviousWorldName is not null && !ServerContentNamePolicy.IsValidWorldName(request.PreviousWorldName))
+        {
+            throw Invalid(
+                "world_invalid_name",
+                $"The name for the replaced world uses 1-{ServerContentNamePolicy.MaxWorldNameLength} letters, digits, '_' or '-' and starts with a letter or digit.",
+                "previousWorldName");
+        }
+
+        if (request.PreviousWorldName == request.Name)
+        {
+            throw Invalid(
+                "world_name_conflict",
+                "The replaced world needs a name other than the world that replaces it.",
+                "previousWorldName");
+        }
+
         if (!request.ConfirmReplace)
         {
             throw Invalid(
@@ -200,6 +237,8 @@ public sealed class ServerContentService(
 
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
         capabilities.Require(context, FeatureKeys.WorldManagement);
+        var restart = request.Restart ?? new ServerRestartOptions();
+        ServerRestartValidation.Require(context, restart, capabilities, adapters);
         return await lifecycle.AcceptAsync(
             new ServerOperationCommand(
                 ownerUserId,
@@ -210,8 +249,48 @@ public sealed class ServerContentService(
                 {
                     Action = ContentAction.Activate,
                     Name = request.Name,
-                    Backup = request.Backup.BackupRequested
+                    PreviousName = request.PreviousWorldName,
+                    Backup = request.Backup.BackupRequested,
+                    Mode = restart.Mode,
+                    WarnPlayers = restart.WarnPlayers,
+                    WarningMessage = restart.WarningMessage?.Trim() is { Length: > 0 } message ? message : null
                 }.Serialize()),
+            cancellationToken);
+    }
+
+    public async Task<ServerOperationAcceptedDto> DeleteStagedAsync(
+        Guid ownerUserId,
+        Guid serverId,
+        ServerOperationType type,
+        StagedContentDeletionRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var mods = type switch
+        {
+            ServerOperationType.ManageMods => true,
+            ServerOperationType.ManageWorlds => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
+        if (mods ? !ServerContentNamePolicy.IsValidModFileName(request.Name) : !ServerContentNamePolicy.IsValidWorldName(request.Name))
+        {
+            throw Invalid(mods ? "mod_invalid_name" : "world_invalid_name", "The name is invalid.", "name");
+        }
+
+        if (!request.ConfirmDelete)
+        {
+            throw Invalid("delete_unconfirmed", "Confirm that the staged item is deleted permanently.", "confirmDelete");
+        }
+
+        var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
+        capabilities.Require(context, mods ? FeatureKeys.ModManagement : FeatureKeys.WorldManagement);
+        return await lifecycle.AcceptAsync(
+            new ServerOperationCommand(
+                ownerUserId,
+                serverId,
+                type,
+                request.IdempotencyKey,
+                new ServerOperationPayload { Action = ContentAction.Delete, Name = request.Name }.Serialize()),
             cancellationToken);
     }
 
@@ -246,16 +325,27 @@ public sealed class ServerContentService(
                 throw Invalid("content_empty", "The archive contains no files to upload.", "file");
             }
 
-            // Only accepted files are kept, under the names they get on the server.
-            var store = await uploads.CreateAsync(uploadId, cancellationToken);
-            await using (store)
+            // Only accepted files are kept, under the names they get on the
+            // server. From here on, a failure or a cancelled request (for
+            // example a closed tab) removes the partly written upload; the
+            // extracted workspace removes itself when it is disposed.
+            try
             {
-                foreach (var file in validation.Files)
+                var store = await uploads.CreateAsync(uploadId, cancellationToken);
+                await using (store)
                 {
-                    await using var input = await extracted.OpenReadAsync(file.SourcePath, cancellationToken);
-                    await using var output = await store.CreateAsync(file.TargetName, cancellationToken);
-                    await input.CopyToAsync(output, cancellationToken);
+                    foreach (var file in validation.Files)
+                    {
+                        await using var input = await extracted.OpenReadAsync(file.SourcePath, cancellationToken);
+                        await using var output = await store.CreateAsync(file.TargetName, cancellationToken);
+                        await input.CopyToAsync(output, cancellationToken);
+                    }
                 }
+            }
+            catch
+            {
+                await uploads.DeleteAsync(uploadId, CancellationToken.None);
+                throw;
             }
         }
 
@@ -311,11 +401,7 @@ public sealed class ServerContentService(
         try
         {
             result = await strategies.Resolve(card.HostingMode).RunUtilityAsync(
-                new ServerRuntimeReference(
-                    card.Id,
-                    card.HostingMode,
-                    card.RuntimeId,
-                    ServerReadiness.From(monitorRegistry.Parse(card.MonitoringConfigurationJson).Configuration)),
+                Reference(context),
                 layout.Service,
                 command,
                 options.ContentListingTimeout,
@@ -339,6 +425,31 @@ public sealed class ServerContentService(
 
         return parse(result.Output);
     }
+
+    // The active world's folder name: what the configuration file names when
+    // worlds keep their names (the default until the file sets one), else the
+    // fixed name. IOException when the file cannot be read.
+    private async Task<string?> ActiveWorldAsync(
+        ServerManagementContext context,
+        ContentLayout layout,
+        CancellationToken cancellationToken)
+    {
+        if (layout.WorldNameFile is not { } file)
+        {
+            return layout.ActiveWorld;
+        }
+
+        var content = await ServerFileScript.ReadSettingsFileAsync(
+            strategies.Resolve(context.Card.HostingMode), Reference(context), file, options.FileCommandTimeout, cancellationToken);
+        return content is null ? layout.ActiveWorld : ContentAdapter(context).ReadActiveWorld(content) ?? layout.ActiveWorld;
+    }
+
+    private ServerRuntimeReference Reference(ServerManagementContext context) =>
+        new(
+            context.Card.Id,
+            context.Card.HostingMode,
+            context.Card.RuntimeId,
+            ServerReadiness.From(monitorRegistry.Parse(context.Card.MonitoringConfigurationJson).Configuration));
 
     private static string ListingError(DeploymentException exception, string what) =>
         exception.Kind == DeploymentFailureKind.Timeout

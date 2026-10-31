@@ -3,16 +3,18 @@ import {
   MANAGEMENT_TABS,
   type ManagementTab,
 } from '../../constants/server-details-tabs'
-import type { DetailsNotice } from '../../pages/MyServersDetailsPage'
+import type { DetailsNotice } from '../../types/server-details'
 import { featuresOfKind } from '../../utils/server-features'
 import { MyServersCommandLineSection } from './MyServersCommandLineSection'
+import { MyServersFileManagerSection } from './MyServersFileManagerSection'
 import { MyServersGameServerCommandLineSection } from './MyServersGameServerCommandLineSection'
 import { MyServersManagedConfigSection } from './MyServersManagedConfigSection'
 
 /**
- * Command Line CLI (container runtime), Game Server Console (adapter
- * console) and Managed Config (every other adapter feature), always in this
- * order. Unavailable capabilities keep their subtab and explain themselves.
+ * Command Line CLI and File Manager (container runtime), Game Server Console
+ * (adapter console) and Managed Config (every other adapter feature), always
+ * in this order. Unavailable capabilities keep their subtab and explain
+ * themselves.
  */
 export function MyServersManagementSection({
   details,
@@ -62,6 +64,13 @@ export function MyServersManagementSection({
           <MyServersCommandLineSection
             serverId={details.server.id}
             capability={details.containerTerminal}
+          />
+        )}
+        {active === 'files' && (
+          <MyServersFileManagerSection
+            serverId={details.server.id}
+            capability={details.fileManager}
+            onNotice={onNotice}
           />
         )}
         {active === 'console' && (

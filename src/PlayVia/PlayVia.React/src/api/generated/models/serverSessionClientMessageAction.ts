@@ -12,4 +12,5 @@ export const ServerSessionClientMessageAction = {
   input: 'input',
   command: 'command',
   terminate: 'terminate',
+  resize: 'resize',
 } as const

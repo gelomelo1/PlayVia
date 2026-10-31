@@ -59,6 +59,7 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
         new(
             Options.Create(options ?? FastOptions()),
             processes,
+            new DockerEngineClient(Options.Create(options ?? FastOptions())),
             NullLogger<DockerComposeRuntime>.Instance);
 
     private static ContainerRuntimeOptions FastOptions() => new()
@@ -345,7 +346,11 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
 
         Assert.DoesNotContain(
             processes.Commands,
-            command => command.Arguments.Any(argument => argument is "prune" or "system" or "rm" or "rmi" or "--all"));
+            command => command.Arguments.Any(argument => argument is "prune" or "system" or "rmi" or "--all"));
+        // The only container removed by name is the project's own maintenance container.
+        Assert.All(
+            processes.Commands.Where(command => command.Arguments.Contains("rm")),
+            command => Assert.Equal(["rm", "--force", $"{deployment.ProjectName}-maintenance"], command.Arguments));
         var down = processes.Commands.Last();
         Assert.Contains("down", down.Arguments);
         Assert.Equal(deployment.ProjectName, down.Arguments[down.Arguments.ToList().IndexOf("-p") + 1]);
@@ -385,7 +390,7 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
 
     [Theory]
     [InlineData("running", "unhealthy", "unhealthy")]
-    [InlineData("exited", "", "stopped unexpectedly")]
+    [InlineData("exited", "", "stopped while starting")]
     [InlineData("running", "", "could not be verified")]
     public async Task ReadinessFailsWithAnExplanationInsteadOfClaimingSuccess(string state, string health, string expected)
     {
@@ -399,7 +404,8 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
             TimeSpan.FromSeconds(5),
             default));
 
-        Assert.Equal(ContainerFailureKind.NotReady, exception.Kind);
+        // A process that ended is reported as such: waiting longer cannot help.
+        Assert.Equal(state == "exited" ? ContainerFailureKind.Exited : ContainerFailureKind.NotReady, exception.Kind);
         Assert.Contains(expected, exception.Message);
     }
 
@@ -612,7 +618,7 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LogsAndExecSessionsUseFixedArgumentsAndValidatedUsers()
+    public async Task LogsTerminalsAndFileCommandsUseFixedArgumentsAndValidatedUsers()
     {
         var runtime = CreateRuntime();
         var deployment = await runtime.StartAsync(Request(), default);
@@ -630,18 +636,29 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
                 processes.Started.Last().Arguments.SkipWhile(argument => argument != "logs"));
         }
 
-        await using (await runtime.StartExecSessionAsync(deployment, "game", ["/bin/sh", "-i"], "1000:1000", default))
-        {
-            Assert.Equal(
-                ["exec", "-T", "--user", "1000:1000", "game", "/bin/sh", "-i"],
-                processes.Started.Last().Arguments.SkipWhile(argument => argument != "exec"));
-            Assert.Equal(Timeout.InfiniteTimeSpan, processes.Started.Last().Timeout);
-        }
+        // File commands: exec in the running container or a named temporary
+        // container, always as the given user and with the input attached.
+        using var input = new MemoryStream([1, 2, 3]);
+        await runtime.RunAsUserAsync(deployment, "game", ["sh", "-c", "cat > \"$1\"", "x", "/data/a"], "1000:1000", true, input, TimeSpan.FromSeconds(5), default);
+        Assert.Equal(
+            ["exec", "-T", "--user", "1000:1000", "game", "sh", "-c", "cat > \"$1\"", "x", "/data/a"],
+            processes.Commands.Last().Arguments.SkipWhile(argument => argument != "exec"));
+        Assert.Same(input, processes.Commands.Last().Input);
+        await runtime.RunAsUserAsync(deployment, "game", ["sh", "-c", "true"], "1000:1000", false, null, TimeSpan.FromSeconds(5), default);
+        var utility = processes.Commands.Last().Arguments.SkipWhile(argument => argument != "run").ToArray();
+        Assert.Equal(["run", "--rm", "--no-deps", "-T", "--pull", "never", "--name"], utility[..7]);
+        Assert.Equal(["--user", "1000:1000", "--entrypoint", "sh", "game", "-c", "true"], utility[8..]);
 
+        // Terminal and file commands reject options smuggled in as users or services
+        // before anything reaches Docker.
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            runtime.StartExecSessionAsync(deployment, "game", ["/bin/sh"], "--privileged", default));
+            runtime.StartTerminalAsync(deployment, "game", ["/bin/sh"], "--privileged", TerminalSize.Default, default));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            runtime.StartExecSessionAsync(deployment, "game;rm", ["/bin/sh"], null, default));
+            runtime.StartTerminalAsync(deployment, "game;rm", ["/bin/sh"], null, TerminalSize.Default, default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            runtime.StartTerminalAsync(deployment, "game", ["/bin/sh"], null, new TerminalSize(0, 0), default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            runtime.RunAsUserAsync(deployment, "game", ["sh"], "0 --privileged", true, null, TimeSpan.FromSeconds(1), default));
     }
 
     private sealed class ForeignWorkspace : IWorkspaceDirectory
@@ -669,6 +686,12 @@ public sealed class DockerComposeRuntimeTests : IAsyncLifetime
         {
             Started.Add(command);
             return new FakeInteractiveProcess();
+        }
+
+        public Stream StartReading(ProcessCommand command)
+        {
+            Started.Add(command);
+            return new MemoryStream();
         }
 
         public async Task<ProcessResult> RunAsync(ProcessCommand command, CancellationToken cancellationToken)

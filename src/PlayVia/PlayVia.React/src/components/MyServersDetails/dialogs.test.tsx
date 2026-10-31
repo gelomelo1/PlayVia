@@ -67,9 +67,12 @@ describe('ShutdownDialog', () => {
     gracefulShutdownSupported: true,
     shutdownCountdownSupported: false,
     shutdownNotice: null,
+    shutdownWarningSeconds: 300,
+    gracefulStopTimeoutSeconds: 60,
+    maxWarningMessageLength: 120,
   }
 
-  it('explains both modes and disables an unsupported countdown', () => {
+  it('offers a warned, an immediate graceful and a forced shutdown', () => {
     render(
       <ShutdownDialog
         kind="stop"
@@ -80,29 +83,52 @@ describe('ShutdownDialog', () => {
       />,
     )
 
-    expect(screen.getByText(/can save and close/)).toBeTruthy()
+    // Graceful without a warning is the default and is not a kill.
+    expect(
+      (screen.getByLabelText(/Gracefully, now/) as HTMLInputElement).checked,
+    ).toBe(true)
+    expect(screen.getByText(/waits up to 60 seconds/)).toBeTruthy()
     expect(screen.getByText(/Unsaved game progress can be lost/)).toBeTruthy()
-    const countdown = screen.getByRole('checkbox') as HTMLInputElement
-    expect(countdown.disabled).toBe(true)
+    const warned = screen.getByLabelText(
+      /Gracefully, after a 5-minute warning/,
+    ) as HTMLInputElement
+    expect(warned.disabled).toBe(true)
     expect(screen.getByText(/cannot broadcast in-game messages/)).toBeTruthy()
   })
 
-  it('sends the selected mode and countdown', () => {
+  it('sends the chosen mode, countdown and warning message', () => {
     const onConfirm = vi.fn()
     const { rerender } = render(
       <ShutdownDialog
         kind="restart"
         serverName="Alpha"
         actions={{ ...actions, shutdownCountdownSupported: true }}
+        purpose="The MOTD needs a restart."
         onConfirm={onConfirm}
         onClose={vi.fn()}
       />,
     )
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('button', { name: 'Restart gracefully' }))
+    expect(screen.getByText('The MOTD needs a restart.')).toBeTruthy()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Restart gracefully now' }),
+    )
+    expect(onConfirm).toHaveBeenLastCalledWith('restart', {
+      mode: 'graceful',
+      warnPlayers: false,
+    })
+
+    fireEvent.click(screen.getByLabelText(/Gracefully, after a 5-minute/))
+    fireEvent.change(screen.getByPlaceholderText(/Back in a few minutes/), {
+      target: { value: '  New map  ' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Restart in 5 minutes' }),
+    )
     expect(onConfirm).toHaveBeenLastCalledWith('restart', {
       mode: 'graceful',
       warnPlayers: true,
+      warningMessage: 'New map',
     })
 
     rerender(
@@ -114,11 +140,34 @@ describe('ShutdownDialog', () => {
         onClose={vi.fn()}
       />,
     )
-    fireEvent.click(screen.getByLabelText(/Immediate/))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop immediately' }))
+    fireEvent.click(screen.getByLabelText(/Force \(fallback\)/))
+    fireEvent.click(screen.getByRole('button', { name: 'Force stop' }))
     expect(onConfirm).toHaveBeenLastCalledWith('stop', {
       mode: 'immediate',
       warnPlayers: false,
     })
+  })
+
+  it('rejects warning messages with formatting codes before sending', () => {
+    render(
+      <ShutdownDialog
+        kind="restart"
+        serverName="Alpha"
+        actions={{ ...actions, shutdownCountdownSupported: true }}
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText(/Gracefully, after a 5-minute/))
+    fireEvent.change(screen.getByPlaceholderText(/Back in a few minutes/), {
+      target: { value: '§4red' },
+    })
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Restart in 5 minutes',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
   })
 })

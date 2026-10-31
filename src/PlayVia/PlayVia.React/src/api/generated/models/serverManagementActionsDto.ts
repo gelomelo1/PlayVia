@@ -15,4 +15,9 @@ export interface ServerManagementActionsDto {
   canCancelCurrentOperation: boolean
   /** @nullable */
   shutdownNotice: string | null
+  shutdownWarningSeconds?: number
+  gracefulStopTimeoutSeconds?: number
+  maxWarningMessageLength?: number
+  canStartMaintenance?: boolean
+  canStopMaintenance?: boolean
 }

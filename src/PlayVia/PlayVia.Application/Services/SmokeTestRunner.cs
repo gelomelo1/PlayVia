@@ -130,7 +130,7 @@ public sealed class SmokeTestRunner(
             ContainerFailureKind.RuntimeUnavailable => "container_runtime_unavailable",
             ContainerFailureKind.PolicyViolation => "compose_policy_violation",
             ContainerFailureKind.StartFailed => "smoke_test_start_failed",
-            ContainerFailureKind.NotReady => "smoke_test_not_ready",
+            ContainerFailureKind.NotReady or ContainerFailureKind.Exited => "smoke_test_not_ready",
             _ => "smoke_test_failed"
         };
 

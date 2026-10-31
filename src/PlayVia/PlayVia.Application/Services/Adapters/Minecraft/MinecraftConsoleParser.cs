@@ -34,10 +34,18 @@ public static partial class MinecraftConsoleParser
     [GeneratedRegex(@"Average time per tick:\s*([0-9]+(?:\.[0-9]+)?)\s*ms", RegexOptions.CultureInvariant)]
     private static partial Regex AverageTickPattern();
 
-    [GeneratedRegex(@"Test passed, count:\s*(\d+)", RegexOptions.CultureInvariant)]
+    // "Test passed, count: 9" (1.21.1) and "Test passed. Count: 16" (26.3).
+    [GeneratedRegex(@"Test passed[,.]\s*count:\s*(\d+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex CountPattern();
 
-    [GeneratedRegex("§.", RegexOptions.CultureInvariant)]
+    // /paper chunkinfo (Paper 26.3): per world "Chunks in <world>:" followed by
+    // "Total: N Inactive: N Full: N Block Ticking: N Entity Ticking: N", and a
+    // summary "Chunks in all listed worlds:".
+    [GeneratedRegex(@"Chunks in (.+?):\s*\n?\s*Total:\s*(\d+)", RegexOptions.CultureInvariant)]
+    private static partial Regex ChunkSummaryPattern();
+
+    // rcon-cli renders formatting codes as ANSI escape sequences.
+    [GeneratedRegex(@"§.|\u001b\[[0-9;]*[A-Za-z]", RegexOptions.CultureInvariant)]
     private static partial Regex FormattingCodePattern();
 
     [GeneratedRegex("^[A-Za-z0-9_]{1,16}$", RegexOptions.CultureInvariant)]
@@ -106,6 +114,35 @@ public static partial class MinecraftConsoleParser
         // "Test failed" means no entity matched the selector.
         return text.Trim().StartsWith("Test failed", StringComparison.Ordinal) ? 0 : null;
     }
+
+    // Loaded chunks of every world: the "all listed worlds" summary, otherwise
+    // the sum of the per-world totals. Null when the output is not a chunk summary.
+    public static int? ParseChunkInfo(string output)
+    {
+        var matches = ChunkSummaryPattern().Matches(Clean(output).Replace("\r", string.Empty, StringComparison.Ordinal));
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        var totals = matches
+            .Select(match => (World: match.Groups[1].Value.Trim(),
+                Total: int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var total) ? total : (int?)null))
+            .ToArray();
+        if (totals.Any(item => item.Total is null))
+        {
+            return null;
+        }
+
+        return totals.FirstOrDefault(item => item.World == "all listed worlds") is { World: not null } summary &&
+               totals.Any(item => item.World == "all listed worlds")
+            ? summary.Total
+            : totals.Sum(item => item.Total!.Value);
+    }
+
+    // Vanilla's answer to a command the server does not know.
+    public static bool IsUnknownCommand(string output) =>
+        Clean(output).Contains("Unknown or incomplete command", StringComparison.OrdinalIgnoreCase);
 
     private static double? Number(Match match) =>
         match.Success &&

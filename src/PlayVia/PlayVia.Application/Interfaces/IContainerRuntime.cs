@@ -111,13 +111,60 @@ public interface IContainerRuntime
         int tail,
         CancellationToken cancellationToken);
 
-    // Starts fixed arguments in the running container of a service with
-    // standard input attached, as the given user (or the image's user).
-    Task<IInteractiveProcess> StartExecSessionAsync(
+    // Starts fixed arguments in the running container of a service, attached
+    // to a pseudo-terminal of the given size, as the given user (or the image's
+    // user). The process gets TERM=xterm-256color. Disposing the result ends
+    // the process and every process started from it inside the container.
+    // With maintenance, the process starts in the maintenance container instead.
+    Task<ITerminalProcess> StartTerminalAsync(
         ContainerDeployment deployment,
         string service,
         IReadOnlyList<string> arguments,
         string? user,
+        TerminalSize size,
+        CancellationToken cancellationToken,
+        bool maintenance = false);
+
+    // Maintenance mode: a one-off container of the service with the
+    // deployment's volumes whose process idles instead of running the image's
+    // entrypoint (the game). It publishes no ports. Starting is idempotent.
+    Task StartMaintenanceAsync(ContainerDeployment deployment, string service, CancellationToken cancellationToken);
+
+    // Removes the maintenance container; nothing happens when there is none.
+    Task StopMaintenanceAsync(ContainerDeployment deployment, CancellationToken cancellationToken);
+
+    Task<bool> IsMaintenanceRunningAsync(ContainerDeployment deployment, CancellationToken cancellationToken);
+
+    // The deployment's named volumes mounted into a service's container (its
+    // persistent storage), running or stopped.
+    Task<IReadOnlyList<ContainerVolumeMount>> ListVolumeMountsAsync(
+        ContainerDeployment deployment,
+        string service,
+        CancellationToken cancellationToken);
+
+    // Runs a fixed argument list as the given user: in the service's running
+    // container, or (running = false) as the entrypoint of a temporary
+    // container of the service with its volumes. Input, when given, is copied
+    // to the command's standard input. A non-zero exit code is returned.
+    Task<ContainerCommandResult> RunAsUserAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running,
+        Stream? input,
+        TimeSpan timeout,
+        CancellationToken cancellationToken);
+
+    // Like RunAsUserAsync, but streams standard output as it is produced (for
+    // example a file download) instead of buffering it. Disposing the stream
+    // ends the command; reading fails with IOException when it exits unsuccessfully.
+    Task<Stream> OpenOutputStreamAsync(
+        ContainerDeployment deployment,
+        string service,
+        IReadOnlyList<string> arguments,
+        string? user,
+        bool running,
         CancellationToken cancellationToken);
 
     Task RestartAsync(ContainerDeployment deployment, CancellationToken cancellationToken);

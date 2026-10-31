@@ -2,9 +2,10 @@ import type {
   ServerDetailsDto,
   ServerFeatureDto,
 } from '../../api/generated/models'
-import type { DetailsNotice } from '../../pages/MyServersDetailsPage'
+import type { DetailsNotice } from '../../types/server-details'
 import { featuresOfKind } from '../../utils/server-features'
 import { FeatureAccordion } from './FeatureAccordion'
+import { MotdPanel } from './MotdPanel'
 import { MyServersModsSection } from './MyServersModsSection'
 import { MyServersWorldsSection } from './MyServersWorldsSection'
 import {
@@ -44,19 +45,9 @@ function FeaturePanel({
     case 'operators':
       return <OperatorsPanel details={props.details} />
     case 'world-management':
-      return (
-        <MyServersWorldsSection
-          details={props.details}
-          onNotice={props.onNotice}
-        />
-      )
+      return <MyServersWorldsSection details={props.details} />
     case 'mod-management':
-      return (
-        <MyServersModsSection
-          details={props.details}
-          onNotice={props.onNotice}
-        />
-      )
+      return <MyServersModsSection details={props.details} />
     case 'managed-configuration':
       return (
         <ManagedConfigurationPanel
@@ -64,6 +55,8 @@ function FeaturePanel({
           onOpenConfig={props.onOpenConfig}
         />
       )
+    case 'motd':
+      return <MotdPanel details={props.details} onNotice={props.onNotice} />
     case 'graceful-shutdown':
       return <GracefulShutdownPanel details={props.details} />
     default:

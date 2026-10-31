@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { BackupDecision } from '../../api/generated/models'
 import { Dialog } from '../Common/Dialog'
 import { dialogButton } from '../../styles/dialog-styles'
@@ -11,6 +11,10 @@ interface BackupDecisionDialogProps {
   consequences: string
   confirmLabel: string
   busy?: boolean
+  /** Extra inputs of the change (for example a name); shown before the backup choice. */
+  children?: ReactNode
+  /** False while those inputs are invalid. */
+  canConfirm?: boolean
   onConfirm: (backup: BackupDecision) => void
   onClose: () => void
 }
@@ -25,6 +29,8 @@ export function BackupDecisionDialog({
   consequences,
   confirmLabel,
   busy = false,
+  children,
+  canConfirm = true,
   onConfirm,
   onClose,
 }: BackupDecisionDialogProps) {
@@ -93,7 +99,7 @@ export function BackupDecisionDialog({
           <button
             type="button"
             className={dialogButton.primary}
-            disabled={busy}
+            disabled={busy || !canConfirm}
             onClick={() =>
               backupRequested
                 ? submit({ backupRequested: true, proceedWithoutBackup: false })
@@ -106,6 +112,7 @@ export function BackupDecisionDialog({
       }
     >
       <p>{consequences}</p>
+      {children}
       <label className="flex items-start gap-2 rounded-md border border-border bg-secondary/50 p-3">
         <input
           type="checkbox"

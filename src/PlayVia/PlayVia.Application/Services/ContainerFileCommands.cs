@@ -17,6 +17,10 @@ public static class ContainerFileCommands
     // -n never overwrites; -T never moves into an existing directory.
     public static string[] Move(string from, string to) => ["mv", "-n", "-T", "--", from, to];
 
+    // Removes exactly one entry (a folder with its content when recursive).
+    public static string[] Remove(string path, bool recursive) =>
+        recursive ? ["rm", "-rf", "--", path] : ["rm", "-f", "--", path];
+
     public static string[] ChangeOwner(string owner, bool recursive, params string[] paths) =>
         recursive ? ["chown", "-R", "--", owner, .. paths] : ["chown", "--", owner, .. paths];
 

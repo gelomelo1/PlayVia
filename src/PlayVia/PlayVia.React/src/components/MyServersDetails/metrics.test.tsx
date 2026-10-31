@@ -153,7 +153,7 @@ describe('content uploads', () => {
   })
 
   it('shows the problem and blocks submission', () => {
-    const onUpload = vi.fn(() => Promise.resolve())
+    const onUpload = vi.fn(() => true)
     render(
       <ContentUploadForm
         label="Upload mods"

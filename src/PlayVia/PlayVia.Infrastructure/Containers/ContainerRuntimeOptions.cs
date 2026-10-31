@@ -8,6 +8,10 @@ public sealed class ContainerRuntimeOptions
 
     public string DockerExecutable { get; set; } = "docker";
 
+    // Docker Engine API endpoint for terminal sessions (unix:///path or
+    // tcp://host:port); empty uses DOCKER_HOST, otherwise the local socket.
+    public string? DockerEngineEndpoint { get; set; }
+
     public TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(10);
     public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromMinutes(2);
     public TimeSpan ProbeInterval { get; set; } = TimeSpan.FromSeconds(2);

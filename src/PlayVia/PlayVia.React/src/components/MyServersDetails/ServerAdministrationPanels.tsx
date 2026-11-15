@@ -26,8 +26,22 @@ export interface FeaturePanelProps {
   details: ServerDetailsDto
 }
 
-const PLAYER_NAME = /^[A-Za-z0-9_]{1,16}$/
-const MAX_MESSAGE = 200
+/**
+ * The game's player-name and message limits, from the backend. Only generic
+ * checks happen here; the backend validates every request through the game's
+ * adapter and explains a rejected name.
+ */
+function rulesOf(details: ServerDetailsDto) {
+  const rules = details.administration
+  const maxName = rules?.maxPlayerNameLength ?? 64
+  return {
+    maxName,
+    maxMessage: rules?.maxMessageLength ?? 256,
+    nameHint: rules?.playerNameHint ?? undefined,
+    isName: (value: string) =>
+      value.length > 0 && value.length <= maxName && !/\s/.test(value),
+  }
+}
 
 const input =
   'min-w-0 flex-1 rounded-md border border-border bg-secondary px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary disabled:opacity-50'
@@ -100,12 +114,17 @@ function PlayerInput({
   value,
   onChange,
   suggestions,
+  maxLength,
+  hint,
 }: {
   id: string
   label: string
   value: string
   onChange: (value: string) => void
   suggestions: string[]
+  maxLength: number
+  /** The game's naming rule, shown as the field's description. */
+  hint?: string
 }) {
   return (
     <>
@@ -116,7 +135,8 @@ function PlayerInput({
         id={id}
         value={value}
         list={`${id}-players`}
-        maxLength={16}
+        maxLength={maxLength}
+        title={hint}
         onChange={(event) => onChange(event.target.value.trim())}
         placeholder="Player name"
         className={`${input} font-mono sm:max-w-48`}
@@ -132,12 +152,13 @@ function PlayerInput({
 
 export function KickPlayersPanel({ details }: FeaturePanelProps) {
   const serverId = details.server.id
+  const rules = rulesOf(details)
   const online = useOnlinePlayers(serverId)
   const kick = usePostApiMyServersServerIdPlayersKick()
   const { outcome, run } = useAction(serverId)
   const [player, setPlayer] = useState('')
   const [message, setMessage] = useState('')
-  const valid = PLAYER_NAME.test(player) && message.length <= MAX_MESSAGE
+  const valid = rules.isName(player) && message.length <= rules.maxMessage
 
   return (
     <form
@@ -154,6 +175,8 @@ export function KickPlayersPanel({ details }: FeaturePanelProps) {
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <PlayerInput
+          maxLength={rules.maxName}
+          hint={rules.nameHint}
           id="kick-player"
           label="Player to kick"
           value={player}
@@ -166,7 +189,7 @@ export function KickPlayersPanel({ details }: FeaturePanelProps) {
         <input
           id="kick-message"
           value={message}
-          maxLength={MAX_MESSAGE}
+          maxLength={rules.maxMessage}
           onChange={(event) => setMessage(event.target.value)}
           placeholder="Message shown to the player (optional)"
           className={input}
@@ -186,6 +209,7 @@ export function KickPlayersPanel({ details }: FeaturePanelProps) {
 
 export function PlayerMessagesPanel({ details }: FeaturePanelProps) {
   const serverId = details.server.id
+  const rules = rulesOf(details)
   const online = useOnlinePlayers(serverId)
   const send = usePostApiMyServersServerIdPlayersMessages()
   const { outcome, run } = useAction(serverId)
@@ -194,8 +218,8 @@ export function PlayerMessagesPanel({ details }: FeaturePanelProps) {
   const text = message.trim()
   const valid =
     text.length > 0 &&
-    text.length <= MAX_MESSAGE &&
-    (player === '' || PLAYER_NAME.test(player))
+    text.length <= rules.maxMessage &&
+    (player === '' || rules.isName(player))
 
   return (
     <form
@@ -214,6 +238,8 @@ export function PlayerMessagesPanel({ details }: FeaturePanelProps) {
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <PlayerInput
+          maxLength={rules.maxName}
+          hint={rules.nameHint}
           id="message-player"
           label="Recipient"
           value={player}
@@ -226,7 +252,7 @@ export function PlayerMessagesPanel({ details }: FeaturePanelProps) {
         <input
           id="message-text"
           value={message}
-          maxLength={MAX_MESSAGE}
+          maxLength={rules.maxMessage}
           onChange={(event) => setMessage(event.target.value)}
           placeholder={
             player ? `Private message to ${player}` : 'Message to all players'
@@ -251,6 +277,7 @@ export function PlayerMessagesPanel({ details }: FeaturePanelProps) {
 
 export function WhitelistPanel({ details }: FeaturePanelProps) {
   const serverId = details.server.id
+  const rules = rulesOf(details)
   const whitelist = useGetApiMyServersServerIdWhitelist(serverId, {
     query: { retry: false, staleTime: 0 },
   })
@@ -301,7 +328,7 @@ export function WhitelistPanel({ details }: FeaturePanelProps) {
         className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!PLAYER_NAME.test(player)) return
+          if (!rules.isName(player)) return
           void run(async () => {
             const result = await change.mutateAsync({
               serverId,
@@ -313,6 +340,8 @@ export function WhitelistPanel({ details }: FeaturePanelProps) {
         }}
       >
         <PlayerInput
+          maxLength={rules.maxName}
+          hint={rules.nameHint}
           id="whitelist-player"
           label="Player to whitelist"
           value={player}
@@ -321,7 +350,7 @@ export function WhitelistPanel({ details }: FeaturePanelProps) {
         />
         <button
           type="submit"
-          disabled={!PLAYER_NAME.test(player) || change.isPending}
+          disabled={!rules.isName(player) || change.isPending}
           className={primaryButton}
         >
           Add
@@ -371,6 +400,7 @@ export function WhitelistPanel({ details }: FeaturePanelProps) {
 
 export function OperatorsPanel({ details }: FeaturePanelProps) {
   const serverId = details.server.id
+  const rules = rulesOf(details)
   const operators = useGetApiMyServersServerIdOperators(serverId, {
     query: { retry: false, staleTime: 0 },
   })
@@ -386,7 +416,7 @@ export function OperatorsPanel({ details }: FeaturePanelProps) {
         className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!PLAYER_NAME.test(player)) return
+          if (!rules.isName(player)) return
           void run(async () => {
             const result = await change.mutateAsync({
               serverId,
@@ -398,6 +428,8 @@ export function OperatorsPanel({ details }: FeaturePanelProps) {
         }}
       >
         <PlayerInput
+          maxLength={rules.maxName}
+          hint={rules.nameHint}
           id="operator-player"
           label="Player to make operator"
           value={player}
@@ -406,7 +438,7 @@ export function OperatorsPanel({ details }: FeaturePanelProps) {
         />
         <button
           type="submit"
-          disabled={!PLAYER_NAME.test(player) || change.isPending}
+          disabled={!rules.isName(player) || change.isPending}
           className={primaryButton}
         >
           Grant operator

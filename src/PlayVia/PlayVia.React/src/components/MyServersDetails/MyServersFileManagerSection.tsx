@@ -306,7 +306,8 @@ export function MyServersFileManagerSection({
       {data?.serverRunning && (
         <p className="mb-2 rounded-md border border-status-starting/30 bg-status-starting/5 p-2 text-xs text-secondary-foreground">
           The server is running. It may overwrite or lock files it uses (for
-          example the world or server.properties); stop it before editing them.
+          example its world data or configuration files); stop it before editing
+          them.
         </p>
       )}
       {blocked && blockedReason && (

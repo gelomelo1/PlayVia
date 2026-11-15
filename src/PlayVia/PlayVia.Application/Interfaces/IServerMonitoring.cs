@@ -15,8 +15,8 @@ public interface IContainerMonitor
         CancellationToken cancellationToken);
 }
 
-// Game-specific snapshot through one protocol adapter (for example Minecraft
-// Server List Ping). Reports only what the protocol actually provides.
+// Game-specific snapshot through one protocol adapter (a game's status query
+// protocol). Reports only what the protocol actually provides.
 public interface IGameMonitor
 {
     // Stable adapter identifier used in monitoring configuration.

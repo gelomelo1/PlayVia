@@ -6,7 +6,7 @@ namespace PlayVia.Domain.Entities;
 // code behind IGameAdapter and is matched by Key; nothing is loaded from rows.
 public sealed class GameAdapter : Entity
 {
-    // Stable, lowercase identifier, e.g. "minecraft".
+    // Stable, lowercase identifier of the adapter (its code implementation's Key).
     public string Key { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;

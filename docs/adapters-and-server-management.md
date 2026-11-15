@@ -18,9 +18,10 @@ The registry is database-backed reference data:
 | `AdapterFeatures`                | Per adapter: stable `Key`, name, description, `Category`, `Kind` (`Query`, `Console`, `Management`), stable `DisplayOrder`, `Status`, human-readable `Requirements`, metric `Unit`. |
 | `ServerDefinitionVersionFeatures`| Per version: the declared feature and its persisted verification result (`Verified`) with a reason.               |
 
-Rows are seeded by the `AddAdapterRegistryAndServerManagement` migration from
-`AdapterCatalog` (Application), the single source of the seed values. Changing a
-catalog entry requires a new migration.
+Rows are seeded by migrations from `AdapterCatalog.All` (Application), which
+lists one entry per game; each game's entry lives with its adapter (for
+example `Adapters/Minecraft/MinecraftCatalog`). Changing an entry requires a
+new migration.
 
 Implementations stay in code. `IGameAdapter` (validation), `IGameRuntimeAdapter`
 (live metrics, console commands), `IGameAdministrationAdapter` (kick, messages,
@@ -46,10 +47,36 @@ evaluated per server by `ServerCapabilityEvaluator.EvaluateRuntime` (the file
 manager does not need a running server). The former `container-cli` registry
 row was removed by the `RefineFeatureRegistryForServerDetails` migration.
 
-To add an adapter: add an `AdapterCatalogEntry` and a migration, implement the
-interfaces, register the implementation with
-`services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameAdapter, ...>())`
-in `AddGameAdapters`, and add tests. The general version workflow does not change.
+### Shared code is game-neutral
+
+Code outside a game's adapter folder (`Application/Services/Adapters/<Game>`,
+`Infrastructure/Monitoring/<Game>…`) and the whole frontend know no game. Every
+game rule, format and explanation comes through the adapter interfaces:
+
+| Shared behavior | Where the game's rule comes from |
+| --------------- | -------------------------------- |
+| Removing formatting codes from console replies and logs | `IGameAdapter.RemoveFormatting` (default: none) |
+| Player-name and message limits in the UI | `IGameAdministrationAdapter.GetAdministrationRules` → `ServerDetailsDto.administration` (the Plan methods stay the authority) |
+| Mod file names, world folders, upload hints | `ContentLayout.ModFileExtension`, `WorldMarkerFile` (null: every folder is a world), `ModUploadHint`, `WorldUploadHint` → `uploadHint` of `GET mods`/`GET worlds` |
+| The active world's name | `ContentLayout.WorldNameFile` and `IGameContentAdapter.ReadActiveWorld`/`WriteActiveWorld` |
+| MOTD limits, input help and how a change applies | `MotdSetting.MaxLength`, `MaxLines`, `InputHelp`, `ApplyBehavior`, `AppliesAfterRestart` → `GET motd`; validation by `IGameSettingsAdapter.ValidateMotd` |
+| Credentials in files | `IGameFileAdapter.GetProtectedFiles`, `Redact`, `Restore` (the file's format is the adapter's business) |
+| Registry rows and requirement texts | The game's catalog entry |
+
+The frontend only checks what is game-independent (lengths and line counts
+from the DTOs, control characters) and shows the backend's texts; the backend
+validates every request through the adapter. The only places that name a game
+are its registrations: `AddGameAdapters` (`services.AddMinecraftAdapter()`),
+`AddInfrastructure` (`services.AddMinecraftMonitoring()`) and
+`AdapterCatalog.All`.
+
+To add a game: add its catalog entry (and a migration), implement the
+interfaces in its own folder, register it with one extension method in
+`AddGameAdapters` (and a monitor in `AddInfrastructure` if it has one), and add
+tests. A new `Management` feature key additionally needs a panel in
+`MyServersManagedConfigSection`; existing keys (`motd`, `world-management`,
+`mod-management`, …) work for every game that implements them. The general
+version workflow does not change.
 
 ### Availability states shown to users
 
@@ -291,6 +318,10 @@ waiting for `ReadinessTimeout`. The operation fails with `server_exited`
 ("The server stopped while starting (exit code N)"), and its issues carry the
 last 15 meaningful lines of the service's log (`code: server_log`, sanitized,
 stack frames and blank lines left out), which the UI shows as a log block.
+When readiness gives up for another reason (for example a failing health
+check), the pipeline inspects the runtime once more: if the game's container
+has exited, the failure is reported the same way instead of as
+`server_not_ready`.
 
 ### Maintenance mode
 

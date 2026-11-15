@@ -4,7 +4,7 @@ using PlayVia.Domain.Enums;
 namespace PlayVia.Application.Dtos.Servers;
 
 // Parsed ServerDefinitionVersion.MonitoringConfigurationJson, e.g.
-// { "game": { "type": "minecraft-slp", "service": "minecraft", "port": 25565 } }
+// { "game": { "type": "<game monitor type>", "service": "<Compose service>", "port": 27015 } }
 public sealed record MonitoringConfiguration(GameMonitorConfiguration? Game);
 
 public sealed record GameMonitorConfiguration(

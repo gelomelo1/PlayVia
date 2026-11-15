@@ -50,7 +50,7 @@ public sealed class ServerConsoleSessionHandler(
             Message = connection.LogUnavailableReason
         }, requestAborted);
 
-        var logPump = logs is null ? Task.CompletedTask : PumpLogsAsync(socket, logs, lifetime.Token);
+        var logPump = logs is null ? Task.CompletedTask : PumpLogsAsync(socket, logs, connection.RemoveFormatting, lifetime.Token);
         // The maximum duration ends the session with an explanation instead of
         // aborting the connection mid-frame.
         var expiry = EndAfterAsync(socket, options.ConsoleMaxDuration, lifetime.Token);
@@ -131,7 +131,11 @@ public sealed class ServerConsoleSessionHandler(
         }
     }
 
-    private async Task PumpLogsAsync(ServerSessionSocket socket, IInteractiveProcess logs, CancellationToken cancellationToken)
+    private async Task PumpLogsAsync(
+        ServerSessionSocket socket,
+        IInteractiveProcess logs,
+        Func<string, string>? removeFormatting,
+        CancellationToken cancellationToken)
     {
         var pending = new StringBuilder();
         try
@@ -145,7 +149,7 @@ public sealed class ServerConsoleSessionHandler(
                     var length = newline >= 0 ? newline : MaxLogLineCharacters;
                     var line = pending.ToString(0, length);
                     pending.Remove(0, newline >= 0 ? newline + 1 : length);
-                    var clean = ConsoleOutputSanitizer.Sanitize(line, MaxLogLineCharacters);
+                    var clean = ConsoleOutputSanitizer.Sanitize(line, MaxLogLineCharacters, removeFormatting);
                     if (clean.Length > 0)
                     {
                         await socket.SendAsync(Message(ServerSessionEvent.Log) with { Data = clean }, cancellationToken);

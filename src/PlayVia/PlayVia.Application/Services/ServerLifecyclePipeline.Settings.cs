@@ -129,7 +129,7 @@ public sealed partial class ServerLifecyclePipeline
         }
     }
 
-    // What the restarted server reports through its game monitor (Server List Ping).
+    // What the restarted server reports through its game monitor.
     private async Task<string?> ReadLiveMotdAsync(
         IDeploymentStrategy strategy,
         ServerRuntimeReference reference,

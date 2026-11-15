@@ -87,6 +87,33 @@ public sealed class ServerRecoveryTests
         Assert.NotEqual(ServerRuntimeState.Running, (await server.Host.InstanceAsync(server.ServerId)).RuntimeState);
     }
 
+    [Theory]
+    [InlineData(true, "server_exited")]
+    [InlineData(false, "server_not_ready")]
+    public async Task AProbeThatGivesUpIsReportedAsAStopIfTheGameIsNotRunning(bool gameStopped, string expected)
+    {
+        await using var server = await FabricAsync();
+        Stage(server, "/data/unloaded_mods/naturescompass.jar");
+        server.Runtime.ReadinessFailure = new ContainerRuntimeException(
+            ContainerFailureKind.NotReady, "The service 'minecraft' reported itself unhealthy.");
+        server.Runtime.LogText = FabricLog;
+        server.Runtime.OnWait = _ =>
+        {
+            foreach (var project in server.Runtime.Deployments.Keys.ToArray())
+            {
+                server.Runtime.Deployments[project] = !gameStopped;
+            }
+
+            return Task.CompletedTask;
+        };
+
+        var operation = await ExecuteAsync(server, await server.ContentAsync(service => service.ChangeModAsync(
+            Owner, server.ServerId, true, new ModChangeRequest("naturescompass.jar", WithoutBackup), default)));
+
+        Assert.Equal(expected, operation.ErrorCode);
+        Assert.Equal(gameStopped, operation.IssuesJson.Contains("fabric-api", StringComparison.Ordinal));
+    }
+
     private static ServerOperationProgressDto MyServersMappingsProgress(ServerOperation operation) =>
         Application.Mappings.MyServersMappings.ToProgress(new ServerOperationEntry(
             operation.Id, operation.Type, operation.Status, operation.Stage, operation.StageCode, operation.StatusMessage,

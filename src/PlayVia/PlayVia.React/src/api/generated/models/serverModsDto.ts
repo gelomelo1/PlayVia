@@ -19,4 +19,6 @@ export interface ServerModsDto {
   limits: ContentUploadLimitsDto
   /** @nullable */
   listingError: string | null
+  /** @nullable */
+  uploadHint?: string | null
 }

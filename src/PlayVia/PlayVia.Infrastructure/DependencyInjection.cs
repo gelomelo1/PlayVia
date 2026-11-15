@@ -107,8 +107,9 @@ public static class DependencyInjection
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton<DockerEngineClient>();
         services.AddSingleton<IContainerRuntime, DockerComposeRuntime>();
-        // Game monitor adapters: monitoring configuration is validated at upload.
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameMonitor, MinecraftServerListPingMonitor>());
+        // Game monitor adapters, one registration per game; monitoring
+        // configuration is validated at upload.
+        services.AddMinecraftMonitoring();
         services.AddScoped<IVersionUploadRepository, VersionUploadRepository>();
         services.AddScoped<IAdapterRegistryRepository, AdapterRegistryRepository>();
         services.AddSingleton<IComposeServiceReader, ComposeServiceReader>();

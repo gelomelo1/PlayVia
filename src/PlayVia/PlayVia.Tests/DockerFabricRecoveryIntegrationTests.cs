@@ -100,7 +100,7 @@ public sealed class DockerFabricRecoveryIntegrationTests
             var watch = Stopwatch.StartNew();
             var failed = await RunAsync(await UseAsync<IServerContentService, ServerOperationAcceptedDto>(host, service =>
                 service.ChangeModAsync(Owner, serverId, true, new ModChangeRequest("needsapi.jar", new BackupDecision(false, true)), default)));
-            Assert.Equal("server_exited", failed.ErrorCode);
+            Assert.True(failed.ErrorCode == "server_exited", $"{failed.ErrorCode}: {failed.ErrorMessage} {failed.IssuesJson}");
             Assert.True(watch.Elapsed < TimeSpan.FromMinutes(3), $"Took {watch.Elapsed}.");
             var log = MyServersMappings.ToProgress(new ServerOperationEntry(
                 failed.Id, failed.Type, failed.Status, failed.Stage, failed.StageCode, failed.StatusMessage, failed.ErrorCode,

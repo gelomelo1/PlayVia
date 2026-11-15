@@ -257,18 +257,40 @@ public sealed partial class ServerLifecyclePipeline(
         }
 
         await EnterAsync(run, ServerOperationStage.VerifyingRuntime, cancellationToken);
+        string? exited;
         try
         {
             await strategy.WaitUntilReadyAsync(reference, options.ReadinessTimeout, cancellationToken);
+            exited = null;
         }
         catch (DeploymentException exception) when (exception.Kind == DeploymentFailureKind.Exited)
         {
+            exited = exception.Message;
+        }
+        catch (DeploymentException exception) when (exception.Kind == DeploymentFailureKind.NotReady)
+        {
+            // Readiness may give up for another reason (for example a probe
+            // that failed while the container was going down); when the game
+            // is not running at all, that is the failure to report.
+            if (await ExitedServiceAsync(strategy, reference, cancellationToken) is not { } stopped)
+            {
+                throw;
+            }
+
+            logger.LogInformation(exception, "Server {ServerId} was not ready and its game had stopped.", reference.ServerInstanceId);
+            exited = stopped.ExitCode is { } code
+                ? $"The server stopped while starting (exit code {code})."
+                : "The server stopped while starting.";
+        }
+
+        if (exited is not null)
+        {
             // The game ended by itself (for example a mod it refused to load):
             // the end of its log says why.
-            var excerpt = await StartupLogExcerptAsync(strategy, reference, cancellationToken);
+            var excerpt = await StartupLogExcerptAsync(strategy, reference, run.Execution, cancellationToken);
             throw new LifecycleStepException(
                 "server_exited",
-                exception.Message + (excerpt.Count > 0
+                exited + (excerpt.Count > 0
                     ? " The last lines of its log are below."
                     : " Its log could not be read; open the server log or the file manager to find the cause."),
                 excerpt);
@@ -278,6 +300,29 @@ public sealed partial class ServerLifecyclePipeline(
             reference.ServerInstanceId, ServerRuntimeState.Running, timeProvider.GetUtcNow(), cancellationToken);
     }
 
+    // The readiness service when its container has exited; null otherwise
+    // or when the runtime cannot be inspected.
+    private async Task<ServerServiceObservation?> ExitedServiceAsync(
+        IDeploymentStrategy strategy,
+        ServerRuntimeReference reference,
+        CancellationToken cancellationToken)
+    {
+        if (reference.Readiness.Service is not { } service)
+        {
+            return null;
+        }
+
+        try
+        {
+            var observation = await strategy.InspectAsync(reference, includeResourceUsage: false, cancellationToken);
+            return observation.Services.FirstOrDefault(item => item.Service == service && item.State is "exited" or "dead");
+        }
+        catch (DeploymentException)
+        {
+            return null;
+        }
+    }
+
     private const int StartupLogLines = 15;
 
     // The last meaningful lines of the readiness service's log (stack frames
@@ -285,6 +330,7 @@ public sealed partial class ServerLifecyclePipeline(
     private async Task<IReadOnlyList<ServerIssue>> StartupLogExcerptAsync(
         IDeploymentStrategy strategy,
         ServerRuntimeReference reference,
+        ServerOperationExecution execution,
         CancellationToken cancellationToken)
     {
         if (reference.Readiness.Service is not { } service)
@@ -295,7 +341,10 @@ public sealed partial class ServerLifecyclePipeline(
         try
         {
             var text = await strategy.ReadLogsAsync(reference, service, 200, options.FileCommandTimeout, cancellationToken);
-            return ConsoleOutputSanitizer.Sanitize(text, 64 * 1024)
+            var game = execution.AdapterConfigurationJson is { } json && Adapters.AdapterConfigurationKey.Of(json) is { } key
+                ? adapters.Find(key)
+                : null;
+            return ConsoleOutputSanitizer.Sanitize(text, 64 * 1024, game)
                 .Split('\n')
                 .Select(line => line.TrimEnd())
                 .Where(line => line.Trim().Length > 0 &&

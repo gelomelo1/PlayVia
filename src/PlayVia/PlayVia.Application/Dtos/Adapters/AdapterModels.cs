@@ -51,8 +51,8 @@ public sealed record RegisteredFeature(
     string Unit);
 
 // Author-supplied ServerDefinitionVersion adapter configuration, e.g.
-// { "adapter": "minecraft", "service": "minecraft",
-//   "runtime": { "distribution": "vanilla", "gameVersion": "latest" },
+// { "adapter": "<adapter key>", "service": "<Compose service>",
+//   "runtime": { ...adapter-defined... },
 //   "features": ["player-count", "tps"] }
 public sealed record AdapterConfiguration(
     string Adapter,

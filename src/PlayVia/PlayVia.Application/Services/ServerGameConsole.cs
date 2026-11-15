@@ -8,7 +8,7 @@ namespace PlayVia.Application.Services;
 // The game console of one running server, reached through its hosting mode's
 // deployment strategy. Arguments come from the adapter, never from a client;
 // failures become safe GameConsoleException messages, explained by the
-// adapter when it recognizes them (for example a disabled RCON).
+// adapter when it recognizes them (for example a disabled remote console).
 public sealed class ServerGameConsole(
     IDeploymentStrategy strategy,
     ServerRuntimeReference server,

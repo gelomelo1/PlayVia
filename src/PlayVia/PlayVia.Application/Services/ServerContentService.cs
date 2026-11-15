@@ -35,7 +35,8 @@ public sealed class ServerContentService(
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
         var feature = capabilities.Evaluate(context, FeatureKeys.ModManagement);
         var layout = Layout(context);
-        var empty = new ServerModsDto(feature, layout?.ModsDirectory, layout?.StagedModsDirectory, [], [], Limits(limits.Mods), null);
+        var empty = new ServerModsDto(
+            feature, layout?.ModsDirectory, layout?.StagedModsDirectory, [], [], Limits(limits.Mods), null, layout?.ModUploadHint);
         if (feature.Availability != FeatureAvailability.Available || layout?.ModsDirectory is null)
         {
             return empty;
@@ -88,13 +89,13 @@ public sealed class ServerContentService(
     {
         ArgumentNullException.ThrowIfNull(request);
         ServerManagementService.RequireBackupDecision(request.Backup);
-        if (!ServerContentNamePolicy.IsValidModFileName(request.FileName))
+        var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
+        capabilities.Require(context, FeatureKeys.ModManagement);
+        if (!ServerContentNamePolicy.IsValidModFileName(request.FileName, Layout(context)?.ModFileExtension))
         {
             throw Invalid("mod_invalid_name", "The mod file name is invalid.", "fileName");
         }
 
-        var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
-        capabilities.Require(context, FeatureKeys.ModManagement);
         var restart = request.Restart ?? new ServerRestartOptions();
         ServerRestartValidation.Require(context, restart, capabilities, adapters);
         return await lifecycle.AcceptAsync(
@@ -121,7 +122,7 @@ public sealed class ServerContentService(
         var feature = capabilities.Evaluate(context, FeatureKeys.WorldManagement);
         var layout = Layout(context);
         var empty = new ServerWorldsDto(
-            feature, layout?.ActiveWorld, [], Limits(limits.Worlds), null, layout?.WorldNameFile is not null);
+            feature, layout?.ActiveWorld, [], Limits(limits.Worlds), null, layout?.WorldNameFile is not null, layout?.WorldUploadHint);
         if (feature.Availability != FeatureAvailability.Available || layout?.StagedWorldsDirectory is null)
         {
             return empty;
@@ -141,7 +142,9 @@ public sealed class ServerContentService(
         try
         {
             var worlds = await ListAsync(
-                context, layout, ContainerFileCommands.ListWorlds(layout.DataDirectory, layout.StagedWorldsDirectory), ContainerFileCommands.ParseWorlds, cancellationToken);
+                context, layout,
+                ContainerFileCommands.ListWorlds(layout.WorldMarkerFile, layout.DataDirectory, layout.StagedWorldsDirectory),
+                ContainerFileCommands.ParseWorlds, cancellationToken);
             return empty with
             {
                 ActiveWorld = activeWorld,
@@ -272,11 +275,6 @@ public sealed class ServerContentService(
             ServerOperationType.ManageWorlds => false,
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
-        if (mods ? !ServerContentNamePolicy.IsValidModFileName(request.Name) : !ServerContentNamePolicy.IsValidWorldName(request.Name))
-        {
-            throw Invalid(mods ? "mod_invalid_name" : "world_invalid_name", "The name is invalid.", "name");
-        }
-
         if (!request.ConfirmDelete)
         {
             throw Invalid("delete_unconfirmed", "Confirm that the staged item is deleted permanently.", "confirmDelete");
@@ -284,6 +282,12 @@ public sealed class ServerContentService(
 
         var context = await RequireContextAsync(ownerUserId, serverId, cancellationToken);
         capabilities.Require(context, mods ? FeatureKeys.ModManagement : FeatureKeys.WorldManagement);
+        if (mods
+                ? !ServerContentNamePolicy.IsValidModFileName(request.Name, Layout(context)?.ModFileExtension)
+                : !ServerContentNamePolicy.IsValidWorldName(request.Name))
+        {
+            throw Invalid(mods ? "mod_invalid_name" : "world_invalid_name", "The name is invalid.", "name");
+        }
         return await lifecycle.AcceptAsync(
             new ServerOperationCommand(
                 ownerUserId,

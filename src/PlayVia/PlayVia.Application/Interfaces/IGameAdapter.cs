@@ -20,9 +20,14 @@ public interface IGameAdapter
     // null when the configuration cannot be read.
     string? GetService(string normalizedConfigurationJson);
 
-    // The game version the version declares (for example "1.21.1" or
+    // The game version the version declares (for example a release number or
     // "latest"), or null when it declares none.
     string? GetDeclaredGameVersion(string normalizedConfigurationJson);
+
+    // Removes the game's own text formatting codes from output that is shown
+    // as plain text (console replies, logs). Games without such codes keep
+    // the text as it is.
+    string RemoveFormatting(string text) => text;
 }
 
 // Administrative actions on a running game server (players, whitelist,
@@ -30,6 +35,10 @@ public interface IGameAdapter
 // becomes one console argument; nothing reaches a shell.
 public interface IGameAdministrationAdapter : IGameAdapter
 {
+    // What the game accepts as player names and messages, so clients can
+    // guide input; the Plan methods remain the authority.
+    AdministrationRules GetAdministrationRules(string normalizedConfigurationJson);
+
     ConsoleCommandPlan PlanKick(string normalizedConfigurationJson, string player, string? message);
 
     // A broadcast when player is null, otherwise a private message.
@@ -133,6 +142,14 @@ public interface IGameContentAdapter : IGameAdapter
 public interface IGameFileAdapter : IGameAdapter
 {
     IReadOnlyList<ProtectedServerFile> GetProtectedFiles(string normalizedConfigurationJson);
+
+    // A Redacted file's content with the protected values replaced by
+    // ProtectedServerFile.RedactedValue.
+    string Redact(ProtectedServerFile file, string content);
+
+    // Edited content of a Redacted file with every value still shown as
+    // ProtectedServerFile.RedactedValue taken from the stored content.
+    string Restore(ProtectedServerFile file, string editedContent, string storedContent);
 }
 
 public interface IGameAdapterRegistry

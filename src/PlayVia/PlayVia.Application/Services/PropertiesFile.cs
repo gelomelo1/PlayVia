@@ -3,13 +3,13 @@ using System.Text;
 
 namespace PlayVia.Application.Services;
 
-// Line-preserving edits of Java .properties files (such as server.properties):
+// Line-preserving edits of Java .properties files, for adapters of games that use them:
 // only the lines of the keys involved change; comments, blank lines, order
 // and every other entry stay byte-for-byte as they were. Multi-line
 // (backslash-continued) values are kept intact and never edited.
 public static class PropertiesFile
 {
-    public const string RedactedValue = "********";
+    public const string RedactedValue = Dtos.Adapters.ProtectedServerFile.RedactedValue;
 
     // The unescaped value of a key, or null when the key is absent.
     public static string? Read(string content, string key)

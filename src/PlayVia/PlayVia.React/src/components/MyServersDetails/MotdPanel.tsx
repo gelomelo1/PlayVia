@@ -15,15 +15,14 @@ import { describeProblem } from '../../utils/server-content'
 import { invalidateServerQueries } from '../../utils/server-queries'
 import { ShutdownDialog } from './ShutdownDialog'
 
-const FORMATTING = /§[0-9a-fk-or]/gi
-
 /**
  * The message of the day: the configured value (from the server's
- * configuration file), what the running server shows in the server list, and
- * a change that the backend applies with a tracked operation. Minecraft reads
- * the MOTD at startup only, so a running server is restarted with the
- * owner's restart choice; the change counts as applied only when that
- * operation completes.
+ * configuration file), what the running server shows, and a change that the
+ * backend applies with a tracked operation. When the game reads the MOTD at
+ * startup only, a running server is restarted with the owner's restart
+ * choice; the change counts as applied only when that operation completes.
+ * The game's rules (length, lines, formatting) come from the backend, which
+ * validates every change through the game's adapter.
  */
 export function MotdPanel({
   details,
@@ -43,18 +42,21 @@ export function MotdPanel({
   const data = motd.data
   const value = draft ?? data?.configured ?? ''
   const running = details.server.runtimeState === 'running'
+  // A running server is restarted only when the game reads the MOTD at startup.
+  const restarts = running && (data?.appliesAfterRestart ?? true)
   const busy = update.isPending || details.server.currentOperation !== null
   const lines = value.split('\n')
+  const maxLines = data?.maxLines ?? 1
   const problem =
     value.trim().length === 0
       ? 'Enter a message of the day.'
       : data && value.length > data.maxLength
         ? `At most ${data.maxLength} characters.`
-        : lines.length > 2
-          ? 'At most two lines.'
-          : value.replace(FORMATTING, '').includes('§')
-            ? "'§' must be followed by a formatting code (0-9, a-f, k-o or r)."
-            : null
+        : lines.length > maxLines
+          ? maxLines === 1
+            ? 'One line only.'
+            : `At most ${maxLines} lines.`
+          : null
 
   const apply = (restartOptions: ServerRestartOptions | undefined) =>
     void (async () => {
@@ -70,9 +72,11 @@ export function MotdPanel({
         setDraft(null)
         onNotice({
           tone: 'success',
-          message: running
+          message: restarts
             ? 'The MOTD change was accepted. Its progress is shown above; it counts as applied when the restart completes.'
-            : 'The MOTD change was accepted. The stopped server shows it after its next start.',
+            : running
+              ? 'The MOTD change was accepted. Its progress is shown above.'
+              : 'The MOTD change was accepted. The stopped server shows it after its next start.',
         })
       } catch (error) {
         onNotice({
@@ -139,14 +143,15 @@ export function MotdPanel({
         </span>
         <textarea
           value={value}
-          rows={2}
+          rows={Math.min(maxLines, 4)}
           maxLength={data.maxLength}
           onChange={(event) => setDraft(event.target.value)}
           className="w-full rounded-md border border-border bg-secondary px-3 py-2 font-mono text-sm text-foreground"
         />
         <span className="mt-1 block text-xs text-muted-foreground">
-          Up to two lines and {data.maxLength} characters; Minecraft formatting
-          codes such as §a are allowed.
+          Up to {maxLines === 1 ? 'one line' : `${maxLines} lines`} and{' '}
+          {data.maxLength} characters.
+          {data.inputHelp ? ` ${data.inputHelp}` : ''}
         </span>
       </label>
       {draft !== null && problem && (
@@ -162,14 +167,14 @@ export function MotdPanel({
         }
         onClick={() =>
           restart.request(
-            running,
-            'The server is running, and Minecraft reads the MOTD only when it starts, so it is restarted to apply the new MOTD. Choose how.',
+            restarts,
+            'The server is running and reads the MOTD only when it starts, so it is restarted to apply the new MOTD. Choose how.',
             apply,
           )
         }
         className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
       >
-        {running ? 'Change and restart…' : 'Change MOTD'}
+        {restarts ? 'Change and restart…' : 'Change MOTD'}
       </button>
       <ShutdownDialog
         kind={restart.pending ? 'restart' : null}

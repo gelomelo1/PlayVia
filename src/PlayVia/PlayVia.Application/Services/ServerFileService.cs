@@ -112,13 +112,13 @@ public sealed class ServerFileService(
         return new ServerTextFileDto(
             target.Root.Dto.Id,
             target.Path,
-            redaction is null ? text : PropertiesFile.Redact(text, redaction.RedactedKeys),
+            redaction is null ? text : target.Root.Files!.Redact(redaction, text),
             Version(content),
             content.LongLength,
             redaction is not null,
             redaction is null
                 ? null
-                : $"{redaction.Reason} Their values are shown as {PropertiesFile.RedactedValue}; saving keeps the stored values.");
+                : $"{redaction.Reason} Their values are shown as {ProtectedServerFile.RedactedValue}; saving keeps the stored values.");
     }
 
     public async Task<ServerFileChangeResultDto> SaveTextAsync(
@@ -160,7 +160,7 @@ public sealed class ServerFileService(
                 ServerFileScript.DecodeText(stored) is { } storedText)
             {
                 bytes = Encoding.UTF8.GetBytes(
-                    PropertiesFile.Restore(request.Content ?? string.Empty, storedText, redaction.RedactedKeys));
+                    target.Root.Files!.Restore(redaction, request.Content ?? string.Empty, storedText));
             }
         }
 
@@ -233,7 +233,7 @@ public sealed class ServerFileService(
             var text = ServerFileScript.DecodeText(await ReadAllAsync(target, options.MaxTextBytes, cancellationToken))
                 ?? throw Invalid("file_not_text", "This file holds credentials and cannot be downloaded.", "path");
             return new ServerFileDownload(
-                name, new MemoryStream(Encoding.UTF8.GetBytes(PropertiesFile.Redact(text, redaction.RedactedKeys))));
+                name, new MemoryStream(Encoding.UTF8.GetBytes(target.Root.Files!.Redact(redaction, text))));
         }
 
         var (directory, file) = RequireNamed(target.Path, "path");
@@ -290,10 +290,12 @@ public sealed class ServerFileService(
     private ServerFileLimitsDto Limits =>
         new(options.MaxUploadBytes, options.MaxDownloadBytes, options.MaxTextBytes, options.MaxEntries);
 
+    // Files is the game's adapter, which redacts and restores the Redacted files.
     private sealed record StorageRoot(
         ServerFileRootDto Dto,
         IReadOnlySet<string> Hidden,
-        IReadOnlyDictionary<string, ProtectedServerFile> Redacted);
+        IReadOnlyDictionary<string, ProtectedServerFile> Redacted,
+        IGameFileAdapter? Files);
 
     private sealed record FileTarget(
         ServerManagementContext Context,
@@ -347,11 +349,12 @@ public sealed class ServerFileService(
     private IReadOnlyList<StorageRoot> Roots(ServerManagementContext context, ServerStorage storage)
     {
         var prefix = $"playvia-server-{context.Card.Id:N}_";
-        var protectedFiles = context.Adapter is { } adapter && context.AdapterConfigurationJson is { } json &&
-                             adapters.Find(adapter.Key) is IGameFileAdapter files &&
-                             storage.Service == files.GetService(json)
-            ? files.GetProtectedFiles(json)
-            : [];
+        var files = context.Adapter is { } adapter && context.AdapterConfigurationJson is { } json &&
+                    adapters.Find(adapter.Key) is IGameFileAdapter game &&
+                    storage.Service == game.GetService(json)
+            ? game
+            : null;
+        var protectedFiles = files?.GetProtectedFiles(context.AdapterConfigurationJson!) ?? [];
         return storage.Volumes
             .Select(volume =>
             {
@@ -366,10 +369,11 @@ public sealed class ServerFileService(
                         .Where(file => file.Access == ProtectedFileAccess.Hidden)
                         .Select(Relative).OfType<string>().ToHashSet(StringComparer.Ordinal),
                     protectedFiles
-                        .Where(file => file.Access == ProtectedFileAccess.RedactedProperties)
+                        .Where(file => file.Access == ProtectedFileAccess.Redacted)
                         .Select(file => (Path: Relative(file), File: file))
                         .Where(item => item.Path is not null)
-                        .ToDictionary(item => item.Path!, item => item.File, StringComparer.Ordinal));
+                        .ToDictionary(item => item.Path!, item => item.File, StringComparer.Ordinal),
+                    files);
             })
             .ToArray();
     }

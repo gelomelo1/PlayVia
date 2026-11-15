@@ -144,6 +144,9 @@ public sealed class ServerManagementTests
         Assert.False(details.Definition.IsOfficial);
         Assert.Equal("minecraft", details.Adapter!.Key);
         Assert.NotNull(details.Adapter.FeaturesVerifiedAt);
+        // The game's administration rules come from its adapter.
+        Assert.Equal(new ServerAdministrationRulesDto(16, 200, "Minecraft player names have 1-16 letters, digits or '_'."),
+            details.Administration);
         Assert.Equal(FeatureAvailability.Available, Feature(details, FeatureKeys.Tps).Availability);
         // Registered and implemented, but Vanilla (this version) cannot provide it.
         var chunks = Feature(details, FeatureKeys.LoadedChunks);
@@ -220,7 +223,7 @@ public sealed class ServerManagementTests
     [Fact]
     public void HostingModesWithoutRuntimeAccessMakeFeaturesUnavailable()
     {
-        var registry = AdapterCatalog.Minecraft;
+        var registry = Application.Services.Adapters.Minecraft.MinecraftCatalog.Entry;
         var adapter = new RegisteredAdapter(
             registry.Id, registry.Key, registry.Name, registry.Status, registry.SupportedGames,
             registry.Features.Select(item => new RegisteredFeature(

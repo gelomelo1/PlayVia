@@ -154,7 +154,7 @@ public sealed class ServerAdministrationService(
         {
             var text = await strategies.Resolve(context.Card.HostingMode).ReadLogsAsync(
                 Reference(context), service, lines, options.ConsoleCommandTimeout, cancellationToken);
-            var clean = ConsoleOutputSanitizer.Sanitize(text, options.MaxConsoleOutputCharacters * 8);
+            var clean = ConsoleOutputSanitizer.Sanitize(text, options.MaxConsoleOutputCharacters * 8, Game(context));
             var all = clean.Split('\n');
             return new ServerLogDto(
                 feature,
@@ -222,7 +222,7 @@ public sealed class ServerAdministrationService(
             }
 
             return result.ExitCode == 0
-                ? (ConsoleOutputSanitizer.Sanitize(result.Output, options.MaxConsoleOutputCharacters * 8), null)
+                ? (ConsoleOutputSanitizer.Sanitize(result.Output, options.MaxConsoleOutputCharacters * 8, Game(context)), null)
                 : (null, (Adapter(context) as IGameRuntimeAdapter)?.DescribeConsoleFailure(result)
                          ?? "The game server did not accept the command. It may still be starting.");
         }
@@ -251,6 +251,9 @@ public sealed class ServerAdministrationService(
         CancellationToken cancellationToken) =>
         await repository.GetContextAsync(ownerUserId, serverId, cancellationToken)
         ?? throw ServerRequestException.NotFound("Server");
+
+    private IGameAdapter? Game(ServerManagementContext context) =>
+        context.Adapter is { } adapter ? adapters.Find(adapter.Key) : null;
 
     private IGameAdministrationAdapter? Adapter(ServerManagementContext context) =>
         context.Adapter is { } adapter && context.AdapterConfigurationJson is not null

@@ -224,6 +224,10 @@ public sealed class RestartAndMotdTests : IDisposable
         Assert.Equal("A Vanilla Minecraft Server powered by Docker", motd.Live);
         Assert.True(motd.AppliesAfterRestart);
         Assert.False(motd.RestartPending);
+        // The game's rules and explanations come from its adapter.
+        Assert.Equal((150, 2), (motd.MaxLength, motd.MaxLines));
+        Assert.Contains("formatting codes", motd.InputHelp);
+        Assert.StartsWith("Minecraft reads the MOTD", motd.ApplyBehavior);
         // The file is read as the game's user, never as root, and no path or secret is returned.
         Assert.All(server.Runtime.FileCommands, command => Assert.Equal("1000:1000", command.User));
         Assert.DoesNotContain("rcon", System.Text.Json.JsonSerializer.Serialize(motd), StringComparison.OrdinalIgnoreCase);

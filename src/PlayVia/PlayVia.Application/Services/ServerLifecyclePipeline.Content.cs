@@ -26,7 +26,7 @@ public sealed partial class ServerLifecyclePipeline
             throw new LifecycleStepException("feature_unavailable", "This server does not support mod management.");
         }
 
-        var files = new ServerFiles(strategy, reference, layout.Service, options.FileCommandTimeout, cancellationToken);
+        var files = new ServerFiles(strategy, reference, layout.Service, layout.WorldMarkerFile, options.FileCommandTimeout, cancellationToken);
         if (payload.Action == ContentAction.Upload)
         {
             await EnterAsync(run, ServerOperationStage.ApplyingFileChanges, cancellationToken);
@@ -63,7 +63,7 @@ public sealed partial class ServerLifecyclePipeline
         }
 
         var name = payload.Name;
-        if (!ServerContentNamePolicy.IsValidModFileName(name))
+        if (!ServerContentNamePolicy.IsValidModFileName(name, layout.ModFileExtension))
         {
             throw new LifecycleStepException("mod_invalid_name", "The mod file name is invalid.");
         }
@@ -159,7 +159,7 @@ public sealed partial class ServerLifecyclePipeline
             throw new LifecycleStepException("world_invalid_name", "The world name is invalid.");
         }
 
-        var files = new ServerFiles(strategy, reference, layout.Service, options.FileCommandTimeout, cancellationToken);
+        var files = new ServerFiles(strategy, reference, layout.Service, layout.WorldMarkerFile, options.FileCommandTimeout, cancellationToken);
         var settings = layout.WorldNameFile;
         var settingsContent = settings is null ? null : await ReadSettingsFileAsync(strategy, reference, settings, cancellationToken);
         var activeName = settingsContent is null ? fixedName : adapter!.ReadActiveWorld(settingsContent) ?? fixedName;
@@ -437,6 +437,7 @@ public sealed partial class ServerLifecyclePipeline
         IDeploymentStrategy strategy,
         ServerRuntimeReference reference,
         string service,
+        string? worldMarkerFile,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -458,7 +459,7 @@ public sealed partial class ServerLifecyclePipeline
 
         public async Task<IReadOnlyList<ContainerFileEntry>> ListWorldsAsync(params string[] directories) =>
             ContainerFileCommands.ParseWorlds(await RunAsync(
-                ContainerFileCommands.ListWorlds(directories), "The server's worlds could not be listed.", allowNotFound: true));
+                ContainerFileCommands.ListWorlds(worldMarkerFile, directories), "The server's worlds could not be listed.", allowNotFound: true));
 
         // One operation of the file manager's fixed script on a configuration file.
         public async Task RunFileScriptAsync(ServerSettingsFile file, string operation, string failure, params string[] operands)

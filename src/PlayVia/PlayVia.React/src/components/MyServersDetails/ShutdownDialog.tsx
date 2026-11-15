@@ -63,7 +63,8 @@ export function ShutdownDialog({
   const maxMessage = actions?.maxWarningMessageLength ?? 0
   const messageInvalid =
     choice === 'warned' &&
-    (message.length > maxMessage || /[\p{Cc}§]/u.test(message))
+    // The game's own rules are checked by the backend through its adapter.
+    (message.length > maxMessage || /\p{Cc}/u.test(message))
 
   const close = () => {
     setChoice('graceful')

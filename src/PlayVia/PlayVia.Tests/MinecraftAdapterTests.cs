@@ -93,7 +93,7 @@ public sealed class MinecraftAdapterTests
     [InlineData("evil.sh", false)]
     [InlineData(".hidden.jar", false)]
     public void ModFileNamesAreSinglePathSegments(string name, bool valid) =>
-        Assert.Equal(valid, ServerContentNamePolicy.IsValidModFileName(name));
+        Assert.Equal(valid, ServerContentNamePolicy.IsValidModFileName(name, MinecraftAdapter.ModFileExtension));
 
     private static byte[] Jar(params (string Path, string Content)[] entries)
     {

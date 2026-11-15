@@ -44,4 +44,8 @@ public interface IServerConsoleService
 }
 
 // LogStream is null when the log is not streamed; the caller disposes it.
-public sealed record ServerConsoleConnection(IInteractiveProcess? LogStream, string? LogUnavailableReason);
+// RemoveFormatting removes the game's formatting codes from log lines.
+public sealed record ServerConsoleConnection(
+    IInteractiveProcess? LogStream,
+    string? LogUnavailableReason,
+    Func<string, string>? RemoveFormatting = null);

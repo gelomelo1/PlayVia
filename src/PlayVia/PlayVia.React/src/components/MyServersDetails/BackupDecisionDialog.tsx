@@ -5,7 +5,7 @@ import { dialogButton } from '../../styles/dialog-styles'
 
 interface BackupDecisionDialogProps {
   open: boolean
-  /** What will change, e.g. "Activate sodium.jar". */
+  /** What will change, e.g. "Activate example-mod". */
   title: string
   /** The specific consequences of this change for persistent data. */
   consequences: string

@@ -140,8 +140,8 @@ export function MyServersModsSection({
           Uploads are staged in{' '}
           <code className="font-mono">{data.stagedDirectory}</code> and are
           loaded only after you activate them; activating or deactivating
-          restarts a running server. A matching mod loader does not guarantee
-          that a mod is compatible or safe.
+          restarts a running server. Passing the checks does not guarantee that
+          a mod is compatible or safe.
         </p>
       )}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -165,7 +165,8 @@ export function MyServersModsSection({
       </div>
       <div className="rounded-lg border border-border bg-card p-4">
         <ContentUploadForm
-          label="Upload mods (a ZIP of .jar files)"
+          label="Upload mods"
+          hint={data.uploadHint}
           limits={data.limits}
           disabled={!available}
           busy={busy}

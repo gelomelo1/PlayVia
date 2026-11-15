@@ -288,6 +288,7 @@ public sealed class ServerOperationsTests
     {
         await using var server = await FabricAsync();
         var mods = await server.ContentAsync(service => service.GetModsAsync(Owner, server.ServerId, default));
+        Assert.Equal("A ZIP of mod .jar files at its root.", mods.UploadHint);
         Assert.Equal(FeatureAvailability.Available, mods.Feature.Availability);
         Assert.Equal("/data/mods", mods.ActiveDirectory);
         Assert.Empty(mods.Active);

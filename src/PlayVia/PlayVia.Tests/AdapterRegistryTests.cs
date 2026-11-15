@@ -297,7 +297,7 @@ public sealed class AdapterRegistryTests
             .Include(item => item.Features).ThenInclude(item => item.AdapterFeature)
             .SingleAsync();
         Assert.Equal("1.0.1", saved.Version);
-        Assert.Equal(AdapterCatalog.MinecraftId, saved.GameAdapterId);
+        Assert.Equal(Application.Services.Adapters.Minecraft.MinecraftCatalog.Id, saved.GameAdapterId);
         Assert.NotNull(saved.FeaturesVerifiedAt);
         Assert.Equal(["game-commands", "tps"], saved.Features.Select(item => item.AdapterFeature.Key).Order());
         Assert.All(saved.Features, item => Assert.Equal(FeatureVerification.Verified, item.Verification));

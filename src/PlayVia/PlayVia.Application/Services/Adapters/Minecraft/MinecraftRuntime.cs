@@ -115,7 +115,7 @@ public sealed record MinecraftRuntime(
          MinecraftVersion.TryParse(GameVersion, out var version) && version.CompareTo(minimum) >= 0);
 
     public string Serialize() =>
-        JsonSerializer.Serialize(new NormalizedConfiguration(AdapterCatalog.MinecraftKey, this), JsonOptions);
+        JsonSerializer.Serialize(new NormalizedConfiguration(MinecraftCatalog.Key, this), JsonOptions);
 
     public static MinecraftRuntime? Load(string? normalizedConfigurationJson)
     {
@@ -127,7 +127,7 @@ public sealed record MinecraftRuntime(
         try
         {
             var configuration = JsonSerializer.Deserialize<NormalizedConfiguration>(normalizedConfigurationJson, JsonOptions);
-            return configuration?.Adapter == AdapterCatalog.MinecraftKey ? configuration.Runtime : null;
+            return configuration?.Adapter == MinecraftCatalog.Key ? configuration.Runtime : null;
         }
         catch (JsonException)
         {

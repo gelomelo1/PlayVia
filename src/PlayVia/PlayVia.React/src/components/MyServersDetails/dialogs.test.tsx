@@ -148,7 +148,7 @@ describe('ShutdownDialog', () => {
     })
   })
 
-  it('rejects warning messages with formatting codes before sending', () => {
+  it('rejects warning messages with control characters before sending', () => {
     render(
       <ShutdownDialog
         kind="restart"
@@ -160,7 +160,8 @@ describe('ShutdownDialog', () => {
     )
     fireEvent.click(screen.getByLabelText(/Gracefully, after a 5-minute/))
     fireEvent.change(screen.getByPlaceholderText(/Back in a few minutes/), {
-      target: { value: '§4red' },
+      // The game's own rules (such as formatting codes) are checked by the backend.
+      target: { value: 'line\u0007bell' },
     })
     expect(
       (

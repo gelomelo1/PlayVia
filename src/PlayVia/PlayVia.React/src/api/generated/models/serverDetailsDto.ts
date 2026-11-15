@@ -6,6 +6,7 @@
  */
 import type { RuntimeCapabilityDto } from './runtimeCapabilityDto'
 import type { ServerAdapterDto } from './serverAdapterDto'
+import type { ServerAdministrationRulesDto } from './serverAdministrationRulesDto'
 import type { ServerCardDto } from './serverCardDto'
 import type { ServerConnectionDto } from './serverConnectionDto'
 import type { ServerDefinitionReferenceDto } from './serverDefinitionReferenceDto'
@@ -30,4 +31,5 @@ export interface ServerDetailsDto {
   /** @nullable */
   runningSince: string | null
   generatedAt: string
+  administration?: null | ServerAdministrationRulesDto
 }

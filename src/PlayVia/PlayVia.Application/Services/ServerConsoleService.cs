@@ -30,9 +30,8 @@ public sealed class ServerConsoleService(
         capabilities.Require(context, FeatureKeys.GameCommands);
 
         var logs = capabilities.Evaluate(context, FeatureKeys.ServerLogs);
-        var service = context.Adapter is { } adapter && context.AdapterConfigurationJson is { } json
-            ? adapters.Find(adapter.Key)?.GetService(json)
-            : null;
+        var game = context.Adapter is { } adapter ? adapters.Find(adapter.Key) : null;
+        var service = game is not null && context.AdapterConfigurationJson is { } json ? game.GetService(json) : null;
         if (logs.Availability != FeatureAvailability.Available || service is null)
         {
             return new ServerConsoleConnection(null, logs.Reason ?? "The server log is not available for this server.");
@@ -50,7 +49,7 @@ public sealed class ServerConsoleService(
                 service,
                 options.ConsoleLogTailLines,
                 cancellationToken);
-            return new ServerConsoleConnection(stream, null);
+            return new ServerConsoleConnection(stream, null, game!.RemoveFormatting);
         }
         catch (DeploymentException exception)
         {

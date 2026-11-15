@@ -5,6 +5,8 @@ import { checkArchive } from '../../utils/server-content'
 
 interface ContentUploadFormProps {
   label: string
+  /** What the archive must contain, in the game's terms (from the backend). */
+  hint?: string | null
   limits: ContentUploadLimitsDto
   disabled: boolean
   /** True while a request of the server is in progress (see ContentTaskStatus). */
@@ -18,6 +20,7 @@ interface ContentUploadFormProps {
 
 export function ContentUploadForm({
   label,
+  hint,
   limits,
   disabled,
   busy,
@@ -66,7 +69,8 @@ export function ContentUploadForm({
           className="block w-full text-sm text-secondary-foreground file:mr-3 file:rounded-md file:border file:border-border file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:text-foreground disabled:opacity-50"
         />
         <p className="mt-1 text-xs text-muted-foreground">
-          ZIP up to {formatBytes(limits.maxArchiveBytes)}, at most{' '}
+          {hint ? `${hint} ` : ''}ZIP up to{' '}
+          {formatBytes(limits.maxArchiveBytes)}, at most{' '}
           {limits.maxEntryCount.toLocaleString()} entries and{' '}
           {formatBytes(limits.maxTotalUncompressedBytes)} when extracted.
         </p>

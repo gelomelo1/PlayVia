@@ -26,9 +26,7 @@ public sealed class ServerMotdService(
     ServerLifecycleOptions options,
     ILogger<ServerMotdService> logger) : IServerMotdService
 {
-    private const string ApplyBehavior =
-        "Minecraft reads the MOTD from server.properties when it starts and has no command that changes it while it runs. " +
-        "PlayVia changes only the motd entry of that file; a running server is restarted with the restart option you choose.";
+    private const string Unavailable = "PlayVia cannot change this server's message of the day.";
 
     public async Task<ServerMotdDto> GetAsync(Guid ownerUserId, Guid serverId, CancellationToken cancellationToken)
     {
@@ -38,7 +36,7 @@ public sealed class ServerMotdService(
         if (feature.Availability != FeatureAvailability.Available || adapter is null || setting is null)
         {
             return new ServerMotdDto(feature, null, null, setting?.AppliesAfterRestart ?? true, false,
-                setting?.MaxLength ?? 0, null, ApplyBehavior);
+                setting?.MaxLength ?? 0, null, setting?.ApplyBehavior ?? Unavailable, setting?.MaxLines ?? 1, setting?.InputHelp);
         }
 
         string? configured = null;
@@ -61,7 +59,9 @@ public sealed class ServerMotdService(
         }
 
         var pending = live is not null && configured is not null && !Same(live, adapter.DisplayText(configured));
-        return new ServerMotdDto(feature, configured, live, setting.AppliesAfterRestart, pending, setting.MaxLength, readError, ApplyBehavior);
+        return new ServerMotdDto(
+            feature, configured, live, setting.AppliesAfterRestart, pending, setting.MaxLength, readError,
+            setting.ApplyBehavior, setting.MaxLines, setting.InputHelp);
     }
 
     public async Task<ServerOperationAcceptedDto> UpdateAsync(

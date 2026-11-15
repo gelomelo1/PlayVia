@@ -17,4 +17,6 @@ export interface ServerWorldsDto {
   /** @nullable */
   listingError: string | null
   keepsWorldNames?: boolean
+  /** @nullable */
+  uploadHint?: string | null
 }

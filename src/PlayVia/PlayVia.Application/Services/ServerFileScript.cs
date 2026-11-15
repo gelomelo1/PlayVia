@@ -141,7 +141,7 @@ public static class ServerFileScript
         ["/bin/sh", "-c", Script, ProgramName, operation, root, protectedList, .. operands];
 
     // The failure code the script reported, or null.
-    // Reads a small configuration file (such as server.properties) as the
+    // Reads a small configuration file (a game's settings file) as the
     // game's user; null when it does not exist yet (games usually create it
     // on their first start). Failures are IOExceptions with a safe message.
     public static async Task<string?> ReadSettingsFileAsync(

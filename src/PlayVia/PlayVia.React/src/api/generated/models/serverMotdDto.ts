@@ -18,4 +18,7 @@ export interface ServerMotdDto {
   /** @nullable */
   readError: string | null
   applyBehavior: string
+  maxLines?: number
+  /** @nullable */
+  inputHelp?: string | null
 }

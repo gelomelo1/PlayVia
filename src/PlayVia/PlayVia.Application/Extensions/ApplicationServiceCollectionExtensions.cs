@@ -38,12 +38,13 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    // Code implementations of the registered adapters. Idempotent, because both
-    // the upload pipeline and the server lifecycle need them.
+    // Code implementations of the registered adapters, one registration per
+    // game. Idempotent, because both the upload pipeline and the server
+    // lifecycle need them.
     public static IServiceCollection AddGameAdapters(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IGameAdapter, MinecraftAdapter>());
+        services.AddMinecraftAdapter();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
         return services;
     }

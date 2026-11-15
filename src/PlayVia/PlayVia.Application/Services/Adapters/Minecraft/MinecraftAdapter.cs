@@ -24,6 +24,14 @@ public sealed partial class MinecraftAdapter
 
     // The server list shows two lines; Server List Ping reports at most 256 characters.
     public const int MaxMotdLength = 150;
+    public const int MaxMotdLines = 2;
+
+    // Mod files are Java archives; a world folder is recognized by its level.dat.
+    public const string ModFileExtension = ".jar";
+    public const string WorldMarkerFile = "level.dat";
+
+    // Player names: 3-16 letters, digits or '_' (shorter legacy names exist, so 1-16 is accepted).
+    public const int MaxPlayerNameLength = 16;
 
     // Chat and kick messages; Minecraft limits a command line to 256 characters.
     public const int MaxMessageLength = 200;
@@ -71,7 +79,7 @@ public sealed partial class MinecraftAdapter
         features = all.ToDictionary(feature => feature.Key, StringComparer.Ordinal);
     }
 
-    public string Key => AdapterCatalog.MinecraftKey;
+    public string Key => MinecraftCatalog.Key;
 
     public IReadOnlyCollection<string> ImplementedFeatures => features.Keys.ToArray();
 
@@ -396,16 +404,26 @@ public sealed partial class MinecraftAdapter
             new ProtectedServerFile($"{layout.DataDirectory}/.rcon-cli.yaml", ProtectedFileAccess.Hidden, [], reason),
             new ProtectedServerFile(
                 $"{layout.DataDirectory}/{ServerPropertiesFile}",
-                ProtectedFileAccess.RedactedProperties,
+                ProtectedFileAccess.Redacted,
                 ["rcon.password"],
                 "server.properties holds the server's RCON password (rcon.password).")
         ];
     }
 
+    // Every protected file of this adapter is a .properties file.
+    public string Redact(ProtectedServerFile file, string content) => PropertiesFile.Redact(content, file.RedactedKeys);
+
+    public string Restore(ProtectedServerFile file, string editedContent, string storedContent) =>
+        PropertiesFile.Restore(editedContent, storedContent, file.RedactedKeys);
+
     public MotdSetting? GetMotdSetting(string normalizedConfigurationJson) =>
         MinecraftRuntime.Load(normalizedConfigurationJson) is { Layout: { } layout } runtime &&
         new MinecraftMotdFeature().Evaluate(runtime).Verification == FeatureVerification.Verified
-            ? new MotdSetting(runtime.Service, layout.DataDirectory, ServerPropertiesFile, layout.FileOwner, true, MaxMotdLength)
+            ? new MotdSetting(
+                runtime.Service, layout.DataDirectory, ServerPropertiesFile, layout.FileOwner, true, MaxMotdLength, MaxMotdLines,
+                "Minecraft reads the MOTD from server.properties when it starts and has no command that changes it while it runs. " +
+                "PlayVia changes only the motd entry of that file; a running server is restarted with the restart option you choose.",
+                "Minecraft formatting codes such as §a (colors 0-9 and a-f, styles k-o, reset r) are allowed.")
             : null;
 
     // Up to two lines; formatting codes (§ and one of 0-9, a-f, k-o, r) are
@@ -426,7 +444,7 @@ public sealed partial class MinecraftAdapter
             return new MotdValidation(null, "motd_too_long", $"The MOTD may have at most {MaxMotdLength} characters.");
         }
 
-        if (text.Count(character => character == '\n') > 1)
+        if (text.Count(character => character == '\n') > MaxMotdLines - 1)
         {
             return new MotdValidation(null, "motd_invalid", "The MOTD may have at most two lines.");
         }
@@ -449,6 +467,15 @@ public sealed partial class MinecraftAdapter
 
     public string DisplayText(string motd) => MotdFormattingPattern().Replace(motd, string.Empty).Trim();
 
+    // Any section sign and the character after it: a formatting code.
+    public string RemoveFormatting(string text) => FormattingCodePattern().Replace(text, string.Empty);
+
+    [GeneratedRegex("§.", RegexOptions.CultureInvariant)]
+    private static partial Regex FormattingCodePattern();
+
+    public AdministrationRules GetAdministrationRules(string normalizedConfigurationJson) =>
+        new(MaxPlayerNameLength, MaxMessageLength, $"Minecraft player names have 1-{MaxPlayerNameLength} letters, digits or '_'.");
+
     [GeneratedRegex("§[0-9a-fk-orA-FK-OR]", RegexOptions.CultureInvariant)]
     private static partial Regex MotdFormattingPattern();
 
@@ -464,7 +491,11 @@ public sealed partial class MinecraftAdapter
                 layout.FileOwner,
                 runtime.LevelSource == MinecraftPropertySource.File
                     ? new ServerSettingsFile(runtime.Service, layout.DataDirectory, ServerPropertiesFile, layout.FileOwner)
-                    : null)
+                    : null,
+                ModFileExtension,
+                WorldMarkerFile,
+                "A ZIP of mod .jar files at its root.",
+                "A ZIP with one Minecraft world: level.dat at the archive root or directly inside one folder.")
             : null;
 
     public Task<ContentValidationResult> ValidateModsAsync(

@@ -111,7 +111,12 @@ public sealed class ServerManagementService(
                 server.Actions.CanStopMaintenance),
             context.ConfigurationRevision,
             card.RunningSince,
-            now);
+            now,
+            context.Adapter is { } game && context.AdapterConfigurationJson is { } configuration &&
+            adapters.Find(game.Key) is IGameAdministrationAdapter administration &&
+            administration.GetAdministrationRules(configuration) is var rules
+                ? new ServerAdministrationRulesDto(rules.MaxPlayerNameLength, rules.MaxMessageLength, rules.PlayerNameHint)
+                : null);
     }
 
     public async Task<ServerLiveStatisticsDto> GetStatisticsAsync(
@@ -340,7 +345,7 @@ public sealed class ServerManagementService(
             throw new ServerRequestException(ServerRequestFailureKind.Unavailable, "console_unavailable", exception.Message);
         }
 
-        var clean = ConsoleOutputSanitizer.Sanitize(output, options.MaxConsoleOutputCharacters);
+        var clean = ConsoleOutputSanitizer.Sanitize(output, options.MaxConsoleOutputCharacters, RuntimeAdapter(context));
         var truncated = clean.Length >= options.MaxConsoleOutputCharacters;
         return new ConsoleCommandResultDto(
             plan.Arguments![^1],
@@ -368,8 +373,9 @@ public sealed class ServerManagementService(
             [
                 "Changed values reach the container as part of its package (for example environment variables). " +
                 "Files already stored in the server's volume are not rewritten by PlayVia.",
-                feature.Availability == FeatureAvailability.Available
-                    ? "This server's image (itzg/minecraft-server) applies its settings to server.properties on every start."
+                // How the image applies the settings, as the game's adapter verified it.
+                feature.Availability == FeatureAvailability.Available && !string.IsNullOrWhiteSpace(feature.Reason)
+                    ? feature.Reason
                     : "PlayVia cannot verify how this server's image applies changed settings to files in its storage.",
                 "Persistent volumes are never deleted or reset to apply a configuration change."
             ]);

@@ -69,7 +69,20 @@ public sealed record ContentLayout(
     // game reads the name from a file the package leaves to the server: then
     // every world keeps its own folder name and switching worlds changes that
     // entry. Null when the folder name is fixed (always ActiveWorld).
-    ServerSettingsFile? WorldNameFile = null);
+    ServerSettingsFile? WorldNameFile = null,
+    // The extension every mod file has (for example ".pak"); null when the
+    // game accepts any safe file name.
+    string? ModFileExtension = null,
+    // A file every world folder contains, which identifies the folders that
+    // are worlds; null when every folder in a worlds directory is a world.
+    string? WorldMarkerFile = null,
+    // What an upload must contain, in the game's terms, shown next to the
+    // upload controls.
+    string? ModUploadHint = null,
+    string? WorldUploadHint = null);
+
+// Player names and messages a game accepts (see IGameAdministrationAdapter).
+public sealed record AdministrationRules(int MaxPlayerNameLength, int MaxMessageLength, string PlayerNameHint);
 
 // A configuration file in a game service's storage that PlayVia changes in
 // place, as the game's user.
@@ -107,9 +120,10 @@ public enum ProtectedFileAccess
 {
     // Never listed as accessible: not opened, downloaded, changed or deleted.
     Hidden = 0,
-    // A properties file shown and downloaded with the listed keys' values
-    // replaced by a placeholder; saving keeps the stored values.
-    RedactedProperties = 1
+    // Shown and downloaded with the listed keys' values replaced by
+    // ProtectedServerFile.RedactedValue (the game's file adapter knows the
+    // file's format); saving keeps the stored values.
+    Redacted = 1
 }
 
 // A file in the server's persistent storage that holds credentials, as an
@@ -118,7 +132,11 @@ public sealed record ProtectedServerFile(
     string ContainerPath,
     ProtectedFileAccess Access,
     IReadOnlyList<string> RedactedKeys,
-    string Reason);
+    string Reason)
+{
+    // What a redacted value is shown as.
+    public const string RedactedValue = "********";
+}
 
 // Where a game stores its message of the day and how a change takes effect.
 // The file is changed in place: only the MOTD entry is rewritten.
@@ -131,7 +149,12 @@ public sealed record MotdSetting(
     string FileUser,
     // True when the running game only reads the value at startup.
     bool AppliesAfterRestart,
-    int MaxLength)
+    int MaxLength,
+    int MaxLines,
+    // How the game reads the value and how PlayVia changes it.
+    string ApplyBehavior,
+    // What may be entered (for example the game's formatting codes).
+    string InputHelp)
 {
     public ServerSettingsFile File => new(Service, Directory, FileName, FileUser);
 }

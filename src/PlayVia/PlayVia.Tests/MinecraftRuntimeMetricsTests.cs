@@ -212,7 +212,7 @@ public sealed class MinecraftRuntimeMetricsTests
         var adapter = new MinecraftAdapter(TimeProvider.System);
         var files = adapter.GetProtectedFiles(Runtime().Serialize());
         Assert.Equal(["/data/.rcon-cli.env", "/data/.rcon-cli.yaml", "/data/server.properties"], files.Select(file => file.ContainerPath));
-        Assert.Equal(["rcon.password"], files.Single(file => file.Access == ProtectedFileAccess.RedactedProperties).RedactedKeys);
+        Assert.Equal(["rcon.password"], files.Single(file => file.Access == ProtectedFileAccess.Redacted).RedactedKeys);
         Assert.Empty(adapter.GetProtectedFiles(Runtime(itzg: false).Serialize()));
     }
 

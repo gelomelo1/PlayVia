@@ -64,8 +64,10 @@ describe('MotdPanel', () => {
         appliesAfterRestart: true,
         restartPending: false,
         maxLength: 150,
+        maxLines: 2,
         readError: null,
-        applyBehavior: 'Minecraft reads the MOTD when it starts.',
+        applyBehavior: 'The game reads the MOTD when it starts.',
+        inputHelp: 'Formatting codes such as &a are allowed.',
       },
     })
   })
@@ -107,7 +109,11 @@ describe('MotdPanel', () => {
     renderMotd('stopped')
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'one\ntwo\nthree' } })
-    expect(screen.getByText('At most two lines.')).toBeTruthy()
+    // The game's limits come from the backend.
+    expect(screen.getByText('At most 2 lines.')).toBeTruthy()
+    expect(
+      screen.getByText(/Formatting codes such as &a are allowed\./),
+    ).toBeTruthy()
     expect(
       (screen.getByRole('button', { name: 'Change MOTD' }) as HTMLButtonElement)
         .disabled,

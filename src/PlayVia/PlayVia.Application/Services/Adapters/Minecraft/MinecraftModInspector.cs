@@ -57,7 +57,7 @@ public static partial class MinecraftModInspector
                 continue;
             }
 
-            if (!ServerContentNamePolicy.IsValidModFileName(file.Path))
+            if (!ServerContentNamePolicy.IsValidModFileName(file.Path, MinecraftAdapter.ModFileExtension))
             {
                 issues.Add(new UploadIssue(
                     "mod_invalid_name",

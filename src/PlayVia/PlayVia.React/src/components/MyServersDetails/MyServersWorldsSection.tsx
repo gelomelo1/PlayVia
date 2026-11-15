@@ -180,7 +180,8 @@ export function MyServersWorldsSection({
       </div>
       <div className="rounded-lg border border-border bg-card p-4">
         <ContentUploadForm
-          label="Upload a world (ZIP with level.dat at the root or in one folder)"
+          label="Upload a world"
+          hint={data.uploadHint}
           limits={data.limits}
           disabled={!available}
           busy={busy}

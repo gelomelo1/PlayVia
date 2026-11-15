@@ -52,7 +52,7 @@ public sealed record ServerFeatureDto(
     string? Reason,
     string Unit,
     bool RequiresRunningServer,
-    // What the feature needs (from the registry), for example RCON.
+    // What the feature needs (from the registry), for example an enabled game console.
     string Requirements = "");
 
 /// <summary>
@@ -150,7 +150,12 @@ public sealed record ServerDetailsDto(
     ServerManagementActionsDto Actions,
     long ConfigurationRevision,
     DateTimeOffset? RunningSince,
-    DateTimeOffset GeneratedAt);
+    DateTimeOffset GeneratedAt,
+    // The game's player-name and message rules; null without an administration adapter.
+    ServerAdministrationRulesDto? Administration = null);
+
+/// <summary>What the game accepts as player names and messages; the backend validates every request.</summary>
+public sealed record ServerAdministrationRulesDto(int MaxPlayerNameLength, int MaxMessageLength, string PlayerNameHint);
 
 /// <summary>
 /// One query-type feature and its current value. Value is the number reported
@@ -314,7 +319,9 @@ public sealed record ServerModsDto(
     IReadOnlyList<ServerContentItemDto> Staged,
     ContentUploadLimitsDto Limits,
     // Set when the feature is available but the files could not be listed.
-    string? ListingError);
+    string? ListingError,
+    // What an upload must contain, in the game's terms (from the adapter).
+    string? UploadHint = null);
 
 public sealed record ServerWorldDto(
     string Name,
@@ -331,7 +338,9 @@ public sealed record ServerWorldsDto(
     // True when every world keeps its own folder name while it is active;
     // false when the package fixes the active folder name (ActiveWorld), so
     // an activated world is stored under that name.
-    bool KeepsWorldNames = false);
+    bool KeepsWorldNames = false,
+    // What an upload must contain, in the game's terms (from the adapter).
+    string? UploadHint = null);
 
 public sealed record ModChangeRequest(
     string FileName,
@@ -385,7 +394,7 @@ public sealed record ServerBackupsDto(
 public sealed record ServerMotdDto(
     ServerFeatureDto Feature,
     string? Configured,
-    // Formatting removed, as reported by Server List Ping; null when not running or not monitored.
+    // Formatting removed, as reported by the game monitor; null when not running or not monitored.
     string? Live,
     // Changes are read by the game at startup only, so they need a restart.
     bool AppliesAfterRestart,
@@ -394,7 +403,11 @@ public sealed record ServerMotdDto(
     int MaxLength,
     // Set when the feature is available but the file could not be read.
     string? ReadError,
-    string ApplyBehavior);
+    // How the game reads the MOTD and how PlayVia changes it (from the adapter).
+    string ApplyBehavior,
+    int MaxLines = 1,
+    // What may be entered, in the game's terms (from the adapter).
+    string? InputHelp = null);
 
 public sealed record UpdateMotdRequest(
     string Motd,

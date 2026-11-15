@@ -11,6 +11,7 @@ public static class ContainerFileCommands
 {
     public const string FileFormat = "%h\t%f\t%s\t%T@\n";
     public const string WorldFormat = "%h\t%T@\n";
+    public const string FolderFormat = "%p\t%T@\n";
 
     public static string[] MakeDirectories(params string[] paths) => ["mkdir", "-p", "--", .. paths];
 
@@ -28,9 +29,13 @@ public static class ContainerFileCommands
     public static string[] ListFiles(params string[] directories) =>
         ["find", .. directories, "-mindepth", "1", "-maxdepth", "1", "-type", "f", "-printf", FileFormat];
 
-    // Folders directly inside the directories that contain a level.dat file.
-    public static string[] ListWorlds(params string[] directories) =>
-        ["find", .. directories, "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", "level.dat", "-printf", WorldFormat];
+    // World folders directly inside the directories: those that contain the
+    // game's marker file, or every folder when the game names none. Each line
+    // is "<world folder>\t<modified>".
+    public static string[] ListWorlds(string? markerFile, params string[] directories) =>
+        markerFile is null
+            ? ["find", .. directories, "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-printf", FolderFormat]
+            : ["find", .. directories, "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", markerFile, "-printf", WorldFormat];
 
     // Entries directly inside a directory as "<type>\t<name>" (type d or f).
     public static string[] ListEntries(string directory) =>

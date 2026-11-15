@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PlayVia.Application.Dtos.VersionUploads;
@@ -69,14 +70,25 @@ public sealed class DevelopmentSampleDataSeederTests
         Assert.True(serverNameField.Required);
         var playerCountField = manifest.Fields.Single(field => field.Id == "max-players");
         Assert.True(playerCountField.Required);
-        var optionalDescription = manifest.Fields.Single(field => field.Id == "server-description");
-        Assert.False(optionalDescription.Required);
-        Assert.Equal("", optionalDescription.Default.GetString());
         Assert.Equal("At least one player is required.", playerCountField.MinErrorMessage);
         Assert.Equal("The server supports up to 100 players.", playerCountField.MaxErrorMessage);
-        Assert.Contains(manifest.Fields, field => field.Type == "multi-select");
-        Assert.Contains(manifest.Fields, field => field.Type == "autocomplete");
-        Assert.Contains(manifest.Fields, field => field.Type == "multi-autocomplete");
+        var difficultyField = manifest.Fields.Single(field => field.Id == "difficulty");
+        Assert.Equal("select", difficultyField.Type);
+        Assert.Equal(["peaceful", "easy", "normal", "hard"], difficultyField.Options!.Select(option => option.Value.GetString()));
+        var gameModeField = manifest.Fields.Single(field => field.Id == "gamemode");
+        Assert.Equal("select", gameModeField.Type);
+        Assert.Equal(["survival", "creative", "adventure", "spectator"], gameModeField.Options!.Select(option => option.Value.GetString()));
+        var hardcoreField = manifest.Fields.Single(field => field.Id == "hardcore");
+        Assert.Equal("checkbox", hardcoreField.Type);
+        Assert.False(hardcoreField.Default.GetBoolean());
+
+        // Every manifest field is rendered into the Compose file of every sample package.
+        foreach (var sample in definition.Versions)
+        {
+            var resolved = JsonSerializer.Deserialize<ResolvedManifest>(
+                sample.ResolvedManifestJson!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            Assert.All(resolved.Fields, field => Assert.Contains(field.Files, item => item.Path == "docker-compose.yml"));
+        }
 
         var files = await database.ServerDefinitionVersionFiles
             .Where(item => item.ServerDefinitionVersionId == version.Id)

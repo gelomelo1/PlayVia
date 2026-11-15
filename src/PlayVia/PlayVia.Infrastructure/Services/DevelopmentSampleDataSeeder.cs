@@ -169,21 +169,9 @@ public static class DevelopmentSampleDataSeeder
               "hint": "Maximum simultaneous players"
             },
             {
-              "id": "game-modes",
-              "label": "Game modes",
-              "type": "multi-select",
-              "default": ["survival"],
-              "section": "Gameplay",
-              "options": [
-                { "label": "Survival", "value": "survival" },
-                { "label": "Creative", "value": "creative" },
-                { "label": "Adventure", "value": "adventure" }
-              ]
-            },
-            {
               "id": "difficulty",
               "label": "Difficulty",
-              "type": "autocomplete",
+              "type": "select",
               "default": "normal",
               "section": "Gameplay",
               "options": [
@@ -194,25 +182,25 @@ public static class DevelopmentSampleDataSeeder
               ]
             },
             {
-              "id": "server-description",
-              "label": "Server description",
-              "type": "textarea",
-              "default": "",
-              "required": false,
-              "section": "Basic Settings",
-              "placeholder": "Add an optional description"
+              "id": "gamemode",
+              "label": "Game mode",
+              "type": "select",
+              "default": "survival",
+              "section": "Gameplay",
+              "options": [
+                { "label": "Survival", "value": "survival" },
+                { "label": "Creative", "value": "creative" },
+                { "label": "Adventure", "value": "adventure" },
+                { "label": "Spectator", "value": "spectator" }
+              ]
             },
             {
-              "id": "server-tags",
-              "label": "Server tags",
-              "type": "multi-autocomplete",
-              "default": ["community"],
-              "section": "Basic Settings",
-              "options": [
-                { "label": "Community", "value": "community" },
-                { "label": "PvE", "value": "pve" },
-                { "label": "PvP", "value": "pvp" }
-              ]
+              "id": "hardcore",
+              "label": "Hardcore",
+              "type": "checkbox",
+              "default": false,
+              "section": "Gameplay",
+              "hint": "Survival with permanent death; the difficulty is locked to hard."
             }
           ]
         }

@@ -1,0 +1,43 @@
+Hallgató neve: Horváth Gellért  
+Neptun kódja: BFK4J4          
+Email címe: gellihorvath@gmail.com            
+Konzulens(ek) neve: Pálfy Miklós Gábor    
+Önlab tantárgy kódja: 	BMEVITMML11
+Tanév/félév:           2026/2027. 1. félév
+ 
+Feladat/téma címe: Egységes PaaS platform alkalmazások felhőfüggetlen üzemeltetésére (Unified PaaS Platform for Cloud-Agnostic Application Operations)
+
+Leírás: A projektet három féléven keresztül fejlesztem, az Önálló labortól a Diplomamunka 2-ig. Az első félévben egy játék szerverek kezelésére alkalmas prototípust készítek, amely deklaratív konfiguráció alapján Docker konténerben képes szervert létrehozni. Ennek része a konfigurációs formátum, a validáció, dinamikus webes felület megvalósítása, és a játék szerver elindítása Docker konténerben. A következő félévekben ezt felhőalapú infrastruktúrával és további szolgáltatásokkal bővítem.
+
+1-2. hét – Követelmények és projekttervezés
+A projekt céljának, fő funkcióinak, felhasználási eseteinek és az Önálló labor kereteinek meghatározása.
+
+3. hét – Technológiai háttér és kutatás
+A projekt szempontjából releváns technológiák, például a PaaS, Docker, konténerezés, deklaratív konfiguráció áttekintése.
+
+4. hét – Rendszertervezés
+A prototípus architektúrájának megtervezése, valamint az Önálló laborban megvalósítandó komponensek és azok kapcsolatainak meghatározása.
+
+5. hét – Game Definition megtervezése
+A játékok deklaratív leírására szolgáló konfigurációs struktúra és annak szabályainak kialakítása.
+
+6-7. hét – Parser és validáció
+A Game Definition feldolgozását, értelmezését és validálását végző komponens megvalósítása.
+
+8. hét – Dinamikus frontend
+Olyan konfigurációs felület készítése Reactben, amely a Game Definition alapján automatikusan képes létrehozni a megfelelő beállítási mezőket.
+
+9. hét – Docker deployment megtervezése
+A konfigurált játékból előálló Docker deployment folyamat és a szükséges Docker-konfiguráció kialakítása.
+
+10. hét – Docker integráció
+A backend és a lokális Docker Engine összekapcsolása, valamint a konténerek programból történő létrehozásának megvalósítása.
+
+11-12. hét – Backend API
+Start, Stop, Delete szerverkezelő endpoint-ok megvalósítása.
+
+13. hét – Dokumentáció
+A projekt dokumentációjának elkészítése és véglegesítése.
+
+14. hét – Prezentáció és felkészülés
+Az előadás elkészítése és felkészülés a szóbeli bemutatóra.

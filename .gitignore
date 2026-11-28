@@ -26,3 +26,6 @@ Thumbs.db
 
 # Local Mailpit development CA and server certificates.
 /src/infrastructure/compose/mailpit/certs/
+
+# Screenshots live in a separate GitHub Gist repository.
+/screenshots/

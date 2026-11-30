@@ -1,0 +1,64 @@
+
+ RUN  v5.0.3 /workspaces/playvia/src/PlayVia/PlayVia.React
+
+ ✓ src/hooks/use-polling-refresh.test.ts > usePollingRefresh > counts down from the interval and refreshes when it elapses 23ms
+ ✓ src/hooks/use-polling-refresh.test.ts > usePollingRefresh > restarts the countdown from when a manual refresh finishes 5ms
+ ✓ src/hooks/use-polling-refresh.test.ts > usePollingRefresh > never runs two refreshes at the same time 3ms
+ ✓ src/hooks/use-polling-refresh.test.ts > usePollingRefresh > keeps polling after a failed refresh 3ms
+ ✓ src/hooks/use-polling-refresh.test.ts > usePollingRefresh > restarts the countdown when the data was updated elsewhere 4ms
+ ✓ src/hooks/use-polling-refresh.test.ts > usePollingRefresh > does nothing while disabled or hidden, and stops on unmount 4ms
+ ✓ src/components/MyServersDetails/recovery.test.tsx > server recovery > offers maintenance mode on a stopped server and shows when it is on 248ms
+ ✓ src/components/MyServersDetails/recovery.test.tsx > server recovery > explains maintenance mode before it starts 31ms
+ ✓ src/components/MyServersDetails/recovery.test.tsx > server recovery > shows the end of the server log when the game stopped while starting 19ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > StatisticTile > shows reported values with their unit and maximum 53ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > StatisticTile > lists player names from a list feature 11ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > StatisticTile > never shows a number for unsupported or unavailable statistics 3ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > MetricHistoryChart > draws recorded samples and leaves gaps where none were recorded 147ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > MetricHistoryChart > formats values with the metric formatter 14ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > content uploads > reports invalid files before uploading 1ms
+ ✓ src/components/MyServersDetails/metrics.test.tsx > content uploads > shows the problem and blocks submission 34ms
+ ✓ src/utils/server-queries.test.ts > server queries > matches only the server and can leave content listings out of polling 2ms
+ ✓ src/utils/server-queries.test.ts > server queries > keeps files and the MOTD, which run container commands, out of polling 1ms
+ ✓ src/utils/server-queries.test.ts > server queries > invalidates the server and the My Servers list after a mutation 2ms
+ ✓ src/utils/server-queries.test.ts > server queries > joins a request that is still running instead of aborting it 62ms
+ ✓ src/components/MyServersDetails/management.test.tsx > MotdPanel > shows both values and asks how to restart a running server 274ms
+ ✓ src/components/MyServersDetails/management.test.tsx > MotdPanel > changes a stopped server without a restart and validates the value 41ms
+ ✓ src/components/MyServersDetails/management.test.tsx > ServerOperationProgress > shows when a scheduled restart runs and what the operation reported 28ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > shows an upload from the first byte until the staging operation finished 358ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > reports a failed operation and a rejected request, and ends the loading state 115ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > cancels an upload that is still being sent 53ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > never sends a second request of the same server while one is being sent 1ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > keeps the replaced world under the name the owner chooses 80ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > shows a world request in progress on the mods section and blocks it 16ms
+ ✓ src/components/MyServersDetails/content.test.tsx > world and mod requests > deletes a staged world or mod only after confirmation 68ms
+ ✓ src/components/MyServersDetails/dialogs.test.tsx > BackupDecisionDialog > labels the backup as a mock 35ms
+ ✓ src/components/MyServersDetails/dialogs.test.tsx > BackupDecisionDialog > requires a second confirmation when no backup is requested 155ms
+ ✓ src/components/MyServersDetails/dialogs.test.tsx > BackupDecisionDialog > submits a requested backup without the extra warning 35ms
+ ✓ src/components/MyServersDetails/dialogs.test.tsx > ShutdownDialog > offers a warned, an immediate graceful and a forced shutdown 12ms
+ ✓ src/components/MyServersDetails/dialogs.test.tsx > ShutdownDialog > sends the chosen mode, countdown and warning message 65ms
+ ✓ src/components/MyServersDetails/dialogs.test.tsx > ShutdownDialog > rejects warning messages with control characters before sending 20ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > shows a skeleton while the server loads 140ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > rejects invalid identifiers without requesting anything 15ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > explains missing or inaccessible servers 21ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > always shows the six tabs in the fixed order 70ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > shows the same card rows for every hosting mode, with explicit placeholders 58ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > links the exact server definition and version 43ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > renders the backend statistics in a full-width Live Game Statistics card 21ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > renders every management feature as an accordion in registry order 82ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > offers the container CLI independently of the game adapter 43ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > sends keystrokes, control keys and size changes as they happen 85ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > lists the server storage and confirms deletions in the file manager 125ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > keeps the CLI subtab and explains an unavailable runtime 28ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > enables the game console only for an available feature and streams results 39ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > keeps the definition configuration on the Config tab 11ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > shows current resource usage and three 24-hour charts 31ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > explains billing and labels backups as a mock 20ms
+ ✓ src/pages/MyServersDetailsPage.test.tsx > MyServersDetailsPage > confirms a stop before sending it with the chosen mode 67ms
+ ✓ src/utils/server-files.test.ts > server file paths > builds root-relative paths 3ms
+ ✓ src/utils/server-files.test.ts > server file paths > rejects names that are not a single safe segment 1ms
+
+ Test Files  9 passed (9)
+      Tests  55 passed (55)
+   Start at  11:58:43
+   Duration  45.27s (environment 76%, import 21%, transform 2%, tests 1%)
+

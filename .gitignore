@@ -29,3 +29,6 @@ Thumbs.db
 
 # Screenshots live in a separate GitHub Gist repository.
 /screenshots/
+
+# Figures and tables exported from the report as images.
+/charts/

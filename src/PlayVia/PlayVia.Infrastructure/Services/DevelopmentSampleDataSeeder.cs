@@ -52,7 +52,7 @@ public static class DevelopmentSampleDataSeeder
         {
           "adapter": "minecraft",
           "service": "minecraft",
-          "runtime": { "distribution": "vanilla", "gameVersion": "latest" },
+          "runtime": { "distribution": "vanilla", "gameVersion": "26.3" },
           "features": [
             "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
             "graceful-shutdown", "game-commands", "managed-configuration", "world-management"
@@ -85,7 +85,7 @@ public static class DevelopmentSampleDataSeeder
         {
           "adapter": "minecraft",
           "service": "minecraft",
-          "runtime": { "distribution": "vanilla", "gameVersion": "latest" },
+          "runtime": { "distribution": "vanilla", "gameVersion": "26.3" },
           "features": [
             "player-count", "player-list", "tps", "mspt", "loaded-entities", "player-history",
             "game-commands", "player-kick", "whitelist", "server-logs", "player-messages", "operators",

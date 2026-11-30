@@ -1,0 +1,61 @@
+{"kind":"environment","docker":"28.3.3|Docker Desktop|16|8283947008","processor":"AMD Ryzen 7 3700X 8-Core Processor","measuredAt":"2026-11-30T11:36:41.0624515+00:00"}
+{"kind":"operation","scenario":"upload","run":1,"seconds":29.7907819}
+{"kind":"image","bytes":362005555}
+{"kind":"operation","scenario":"create-warm","run":1,"seconds":23.1929843}
+{"kind":"resources","run":1,"sample":1,"stats":"1.054GiB / 2GiB|2.60%"}
+{"kind":"resources","run":1,"sample":2,"stats":"1.054GiB / 2GiB|0.95%"}
+{"kind":"resources","run":1,"sample":3,"stats":"1.054GiB / 2GiB|0.68%"}
+{"kind":"resources","run":1,"sample":4,"stats":"1.055GiB / 2GiB|1.32%"}
+{"kind":"resources","run":1,"sample":5,"stats":"1.054GiB / 2GiB|0.40%"}
+{"kind":"volume","run":1,"megabytes":129}
+{"kind":"operation","scenario":"stop","run":1,"seconds":1.3013573}
+{"kind":"operation","scenario":"start","run":1,"seconds":17.9562264}
+{"kind":"operation","scenario":"restart","run":1,"seconds":19.1263298}
+{"kind":"operation","scenario":"delete","run":1,"seconds":1.70055}
+{"kind":"operation","scenario":"create-warm","run":2,"seconds":27.215585}
+{"kind":"resources","run":2,"sample":1,"stats":"1.078GiB / 2GiB|0.86%"}
+{"kind":"resources","run":2,"sample":2,"stats":"1.078GiB / 2GiB|1.47%"}
+{"kind":"resources","run":2,"sample":3,"stats":"1.078GiB / 2GiB|0.67%"}
+{"kind":"resources","run":2,"sample":4,"stats":"1.078GiB / 2GiB|0.45%"}
+{"kind":"resources","run":2,"sample":5,"stats":"1.078GiB / 2GiB|0.39%"}
+{"kind":"volume","run":2,"megabytes":129}
+{"kind":"operation","scenario":"stop","run":2,"seconds":1.2669955}
+{"kind":"operation","scenario":"start","run":2,"seconds":18.0055461}
+{"kind":"operation","scenario":"restart","run":2,"seconds":19.1593115}
+{"kind":"operation","scenario":"delete","run":2,"seconds":1.6925415}
+{"kind":"operation","scenario":"create-warm","run":3,"seconds":27.3054949}
+{"kind":"resources","run":3,"sample":1,"stats":"1.048GiB / 2GiB|0.85%"}
+{"kind":"resources","run":3,"sample":2,"stats":"1.049GiB / 2GiB|0.54%"}
+{"kind":"resources","run":3,"sample":3,"stats":"1.049GiB / 2GiB|0.63%"}
+{"kind":"resources","run":3,"sample":4,"stats":"1.049GiB / 2GiB|0.59%"}
+{"kind":"resources","run":3,"sample":5,"stats":"1.049GiB / 2GiB|0.45%"}
+{"kind":"volume","run":3,"megabytes":129}
+{"kind":"operation","scenario":"stop","run":3,"seconds":1.3530052}
+{"kind":"operation","scenario":"start","run":3,"seconds":17.972106}
+{"kind":"operation","scenario":"restart","run":3,"seconds":19.1957987}
+{"kind":"operation","scenario":"delete","run":3,"seconds":1.7549447}
+{"kind":"operation","scenario":"create-warm","run":4,"seconds":27.4471602}
+{"kind":"resources","run":4,"sample":1,"stats":"1.079GiB / 2GiB|0.53%"}
+{"kind":"resources","run":4,"sample":2,"stats":"1.08GiB / 2GiB|0.49%"}
+{"kind":"resources","run":4,"sample":3,"stats":"1.08GiB / 2GiB|0.68%"}
+{"kind":"resources","run":4,"sample":4,"stats":"1.08GiB / 2GiB|0.37%"}
+{"kind":"resources","run":4,"sample":5,"stats":"1.08GiB / 2GiB|0.22%"}
+{"kind":"volume","run":4,"megabytes":129}
+{"kind":"operation","scenario":"stop","run":4,"seconds":1.2909303}
+{"kind":"operation","scenario":"start","run":4,"seconds":17.9586883}
+{"kind":"operation","scenario":"restart","run":4,"seconds":19.0916409}
+{"kind":"operation","scenario":"delete","run":4,"seconds":1.5914378}
+{"kind":"operation","scenario":"create-warm","run":5,"seconds":22.9315869}
+{"kind":"resources","run":5,"sample":1,"stats":"1.049GiB / 2GiB|1.85%"}
+{"kind":"resources","run":5,"sample":2,"stats":"1.05GiB / 2GiB|1.52%"}
+{"kind":"resources","run":5,"sample":3,"stats":"1.05GiB / 2GiB|0.46%"}
+{"kind":"resources","run":5,"sample":4,"stats":"1.051GiB / 2GiB|1.38%"}
+{"kind":"resources","run":5,"sample":5,"stats":"1.05GiB / 2GiB|0.35%"}
+{"kind":"volume","run":5,"megabytes":129}
+{"kind":"operation","scenario":"stop","run":5,"seconds":1.30575}
+{"kind":"operation","scenario":"start","run":5,"seconds":17.9211935}
+{"kind":"operation","scenario":"restart","run":5,"seconds":19.1756834}
+{"kind":"operation","scenario":"delete","run":5,"seconds":1.5388237}
+{"kind":"operation","scenario":"create-cold","run":1,"seconds":54.2847843}
+{"kind":"operation","scenario":"create-cold","run":2,"seconds":62.1177098}
+{"kind":"operation","scenario":"create-cold","run":3,"seconds":79.9387954}
